@@ -1,0 +1,1133 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b1220">
+<title>Tormentas Mallorca</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* Layout: full-screen map, slim top bar, bottom sheet with the verdict. Dark-first, single theme (radar reads on dark). */
+:root{
+  --bg:#0b1220; --panel:rgba(13,20,35,.92); --fg:#e8eef8; --muted:#8fa0bd; --line:rgba(255,255,255,.1);
+  --accent:#ffb000; --ok:#4fd18b; --warn:#ffb000; --bad:#ff5a3c;
+  --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:var(--font);font-size:15px;overflow:hidden}
+#map{position:fixed;inset:0;background:#0b1220}
+.leaflet-container{font-family:var(--font)}
+.leaflet-control-attribution{background:rgba(11,18,32,.7)!important;color:var(--muted)!important;font-size:10px}
+.leaflet-control-attribution a{color:#b9c7e0!important}
+header{position:fixed;top:0;left:0;right:0;z-index:1000;display:flex;align-items:center;gap:10px;
+  padding:calc(8px + env(safe-area-inset-top,0px)) max(14px,env(safe-area-inset-right,0px)) 8px max(14px,env(safe-area-inset-left,0px));
+  background:linear-gradient(var(--bg),rgba(11,18,32,.6) 70%,transparent);pointer-events:none}
+header h1{margin:0;font-size:15px;font-weight:600;letter-spacing:.2px}
+header .clock{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}
+#sheet{position:fixed;left:0;right:0;bottom:0;z-index:1000;background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-top:1px solid var(--line);border-radius:18px 18px 0 0;
+  padding:12px max(16px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));
+  display:flex;flex-direction:column;gap:10px;transition:transform .25s ease;will-change:transform}
+#sheet.dragging{transition:none}
+.grab{display:flex;justify-content:center;padding:0 0 6px;margin:-4px 0 -6px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.grab span{width:40px;height:5px;border-radius:3px;background:rgba(255,255,255,.28)}
+body.mesa .grab{display:none}
+.verdict{display:flex;align-items:flex-start;gap:12px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+.dot{flex:none;width:12px;height:12px;border-radius:50%;margin-top:7px;background:var(--muted)}
+.dot.ok{background:var(--ok)} .dot.warn{background:var(--warn)} .dot.bad{background:var(--bad);box-shadow:0 0 0 4px rgba(255,90,60,.25)}
+.verdict h2{margin:0;font-size:20px;line-height:1.2;font-weight:650;text-wrap:balance}
+.verdict p{margin:4px 0 0;color:var(--muted);font-size:13.5px;line-height:1.35}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.cell{border:1px solid var(--line);border-radius:10px;padding:7px 8px;min-width:0}
+.cell small{display:block;color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em}
+.cell b{display:block;font-size:17px;font-variant-numeric:tabular-nums;margin-top:2px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row{display:flex;align-items:center;gap:8px}
+.row input[type=range]{flex:1;min-width:0;accent-color:var(--accent)}
+.row .t{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;min-width:5.2em;text-align:right}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+button{font:inherit;font-size:13.5px;color:var(--fg);background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:10px;padding:8px 11px;cursor:pointer;flex:1;min-width:0;white-space:nowrap}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+button.active{background:rgba(255,176,0,.18);border-color:var(--accent)}
+button.icon{flex:0 0 auto;padding:8px 12px}
+.btns button{flex:1 1 30%}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.modes{display:flex;gap:6px}
+.modes button{flex:1;padding:6px 10px;font-size:13px}
+#fcrow,#modelsBox,#fclegend{display:none}
+body.fc #fclegend{display:flex}
+#fclegend{align-items:flex-start}
+#fcrow .t{min-width:8.5em}
+body.fc .legend:not(#fclegend)>i,body.fc .legend:not(#fclegend)>span:not(#ver){display:none}
+body.fc .legend:not(#fclegend){justify-content:flex-end}
+.fcbar{position:relative;flex:1;height:8px;border-radius:4px;margin:3px 10px 14px 6px}
+.fcbar span{position:absolute;top:11px;transform:translateX(-50%);font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
+body.fc #fcrow{display:flex}
+body.fc #modelsBox{display:block}
+body.fc #radrow,body.fc .charts,body.fc .grid{display:none}
+.models{border:1px solid var(--line);border-radius:10px;padding:6px 8px;overflow-x:auto}
+.models small{display:block;color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px}
+.mtab{border-collapse:separate;border-spacing:1px;font-size:11px;font-variant-numeric:tabular-nums;width:100%}
+.mtab th{font-weight:500;color:var(--muted);text-align:left;white-space:nowrap;padding-right:4px;font-size:10.5px}
+.mtab td{width:auto;min-width:8px;height:16px;border-radius:2px;text-align:center;font-size:9px;line-height:16px;color:#0b1220}
+.mtab tr.hours td{background:none;color:var(--muted);font-size:9px}
+.mtab tr.agree th{color:var(--fg)}
+.mtab td.now{outline:1px solid var(--accent)}
+.mcap{font-size:12px;margin-top:4px;color:var(--fg)}
+.mtab td i.drz{display:inline-block;width:4px;height:4px;border-radius:50%;background:rgb(140,195,250);vertical-align:middle}
+#fctime.loading::after{content:' ⋯';color:var(--accent)}
+.mkey{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:10.5px;color:var(--muted);margin-top:4px;align-items:center}
+.mkey b{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:3px}
+.mcap.risk{color:var(--warn)}
+.chart{border:1px solid var(--line);border-radius:10px;padding:6px 8px;min-width:0}
+/* Estación Mancor (STM10 RiscBal-UIB) en casi tiempo real; datos de la rama `datos`, que sube la Pi */
+.stn{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:7px 8px;color:inherit;text-decoration:none;min-width:0}
+.stn small{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stn .lv{flex:none;width:7px;height:7px;border-radius:50%;background:var(--ok);animation:stnp 2s infinite}
+.stn.late .lv{background:var(--warn);animation:none}.stn.off .lv{background:var(--bad);animation:none}
+@keyframes stnp{0%{box-shadow:0 0 0 0 rgba(79,209,139,.55)}70%{box-shadow:0 0 0 6px rgba(79,209,139,0)}100%{box-shadow:0 0 0 0 rgba(79,209,139,0)}}
+.stn b{display:block;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stn .si{flex:1;min-width:0}.stn .sd{font-size:12px;color:var(--fg);line-height:1.3;margin-top:2px;font-variant-numeric:tabular-nums}
+.stn .chev{flex:none;color:var(--muted);font-size:20px}
+body.mesa .stn b{font-size:34px}body.mesa .stn .sd{font-size:15px}
+.chart small{display:block;color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chart svg{display:block;width:100%;height:44px;margin-top:4px}
+.chart .cap{font-size:12px;color:var(--fg);margin-top:3px;line-height:1.25}
+.chart .cap.risk{color:var(--warn)}
+.pbox{border:1px solid var(--line);border-radius:10px;padding:6px 8px}
+.pbox small{display:block;color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pbars{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px;margin-top:4px}
+.pbars div{text-align:center;min-width:0}
+.pbars b{display:block;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.pbars b.lo{color:var(--muted);font-weight:500}
+.pbars i{display:block;height:24px;position:relative;border-bottom:1px solid var(--line)}
+.pbars i u{position:absolute;left:2px;right:2px;bottom:0;border-radius:4px 4px 0 0;min-height:2px}
+.pbars span{display:block;font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums;margin-top:2px}
+.pbox .cap{font-size:12px;color:var(--fg);margin-top:3px;line-height:1.25}
+body.fc .pbox{display:none}
+#mesaExit{display:none;position:fixed;top:calc(10px + env(safe-area-inset-top,0px));right:calc(12px + env(safe-area-inset-right,0px));z-index:1100;flex:none}
+body.mesa #mesaExit{display:block}
+body.mesa .btns,body.mesa .row,body.mesa .legend,body.mesa .leaflet-control-zoom,body.mesa header{display:none}
+body.mesa .verdict h2{font-size:34px}
+body.mesa .verdict p{font-size:17px}
+body.mesa .cell b{font-size:30px}
+body.mesa .cell small{font-size:13px}
+body.mesa #boltline{font-size:18px}
+body.mesa .chart svg{height:72px}
+body.mesa .chart .cap{font-size:15px}
+body.mesa .chart small{font-size:12px}
+body.mesa #sheet{gap:14px}
+@media (min-width:720px){body.mesa #sheet{width:600px}}
+#toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(52px + env(safe-area-inset-top,0px));z-index:1200;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px;max-width:92vw;transition:opacity .3s}
+#toast[hidden]{display:none}
+.legend{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:11px}
+.legend i{display:inline-block;width:28px;height:8px;border-radius:2px}
+.leaflet-tooltip.tt{background:var(--panel);color:var(--fg);border:1px solid var(--line);font-size:11px;padding:2px 6px}
+.leaflet-tooltip.tt::before{display:none}
+.bolt{background:transparent;border:0;pointer-events:none}
+.bolt svg{display:block;filter:drop-shadow(0 0 2px rgba(0,0,0,.9))}
+#boltline{display:none;align-items:center;gap:8px;font-size:13.5px;color:var(--fg);padding:6px 10px;border:1px solid rgba(255,241,118,.35);border-radius:10px;background:rgba(255,241,118,.07)}
+#boltline.on{display:flex}
+#boltline b{font-variant-numeric:tabular-nums}
+#boltline small{color:var(--muted);margin-left:auto;white-space:nowrap}
+.leaflet-marker-icon.home{background:transparent;border:0}
+.home svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.7))}
+@media (prefers-reduced-motion:reduce){#toast{transition:none}}
+@media (min-width:720px){#sheet{left:auto;right:16px;bottom:16px;width:400px;border-radius:16px;border:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<div id="map" role="application" aria-label="Mapa de radar"></div>
+<header><h1>Tormentas · radar</h1><span class="clock" id="clock">—</span></header>
+<div id="toast" hidden></div>
+<button id="mesaExit" class="icon">✕ Salir del modo mesa</button>
+
+<section id="sheet" aria-live="polite">
+  <div class="grab" id="grab" aria-label="Arrastra para plegar o desplegar"><span></span></div>
+  <div class="verdict">
+    <span class="dot" id="dot"></span>
+    <div style="min-width:0">
+      <h2 id="headline">Cargando radar…</h2>
+      <p id="sub">Descargando los últimos fotogramas de RainViewer.</p>
+    </div>
+  </div>
+  <div id="boltline" aria-live="polite"><span>⚡</span><span><b id="boltN">0</b> <span id="boltWord">rayos</span> en 15 min a menos de <b id="boltKm">50</b> km<span id="boltCell"></span></span><small id="boltAge"></small></div>
+  <div class="modes" role="group" aria-label="Modo del mapa"><button id="mRadar" class="active">Radar</button><button id="mFc">Previsión ICON-EU</button></div>
+  <div class="charts">
+    <div class="chart"><small>Sobre ti · últimas 2 h</small><svg id="spark" viewBox="0 0 130 44" preserveAspectRatio="none" aria-hidden="true"></svg><div class="cap" id="sparkcap">—</div></div>
+    <div class="chart"><small>Próximas 12 h · Open-Meteo</small><svg id="omsvg" viewBox="0 0 130 44" preserveAspectRatio="none" aria-hidden="true"></svg><div class="cap" id="omtext">—</div></div>
+  </div>
+  <div class="grid">
+    <div class="cell"><small>Lluvia</small><b id="eLight">—</b></div>
+    <div class="cell"><small>Fuerte</small><b id="eStrong">—</b></div>
+    <div class="cell"><small>Muy fuerte</small><b id="eSevere">—</b></div>
+    <div class="cell"><small>Rumbo · km/h</small><b id="eDir">—</b></div>
+  </div>
+  <div class="pbox" id="pbox" hidden><small>Probabilidad de lluvia · 3 h · radar + modelos</small><div class="pbars" id="pbars"></div><div class="cap" id="pcap">—</div></div>
+  <a class="stn" id="stn" href="mancor.html" hidden><div><b id="stnT">—</b></div><div class="si"><small><i class="lv"></i><span id="stnHead">Mancor · en directo</span></small><div class="sd" id="stnD">—</div></div><span class="chev">›</span></a>
+  <div class="models" id="modelsBox"><small>Lluvia prevista por modelo · próximas 24 h</small><table class="mtab" id="mtab"></table><div class="mkey"><span><b style="background:rgb(90,160,240)"></b>lluvia ≥0,5 mm/h, cuenta en Acuerdo (colores como el mapa)</span><span><i class="drz" style="display:inline-block;width:4px;height:4px;border-radius:50%;background:#9fd3f5;margin-right:4px"></i>llovizna, no cuenta</span></div><div class="mcap" id="mcap">Cargando modelos…</div></div>
+  <div class="row" id="fcrow">
+    <button class="icon" id="fcplay" aria-label="Reproducir o pausar la previsión">▶</button>
+    <input type="range" id="fcslider" min="1" max="48" value="1" aria-label="Hora de la previsión">
+    <span class="t" id="fctime">—</span>
+  </div>
+  <div class="legend" id="fclegend" aria-label="Escala de lluvia prevista en mm/h"><span>mm/h</span><div class="fcbar" id="fcbar"></div><span id="fcrun" style="white-space:nowrap"></span></div>
+  <div class="row" id="radrow">
+    <button class="icon" id="play" aria-label="Reproducir o pausar">⏸</button>
+    <input type="range" id="slider" min="0" max="0" value="0" aria-label="Fotograma">
+    <span class="t" id="ftime">—</span>
+  </div><!-- radrow -->
+  <div class="btns">
+    <button id="gps">📍 Mi posición</button>
+    <button id="pick">🏠 Fijar en el mapa</button>
+    <button id="reload">↻ Actualizar</button>
+    <button id="sat">🛰 Satélite</button>
+    <button id="share">↗ Compartir</button>
+    <button id="mesa">🖥 Mesa</button>
+  </div>
+  <div class="legend"><span>Débil</span><i style="background:linear-gradient(90deg,#88ddee,#004768)"></i><i style="background:linear-gradient(90deg,#ffee00,#ff8100)"></i><i style="background:linear-gradient(90deg,#ff4400,#5d0000)"></i><i style="background:#ff6cff"></i><span>Extrema</span><span id="agenote" style="margin-left:auto"></span><span id="ver" style="margin-left:8px;opacity:.7"></span></div>
+</section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js"></script>
+<script>
+'use strict';
+// ---------- Config ----------
+const CFG = {
+  radiusKm: 10,          // radio alrededor de la posición que cuenta como "me afecta"
+  horizonMin: 150,       // hasta cuándo se extrapola
+  thr: { light: 20, strong: 40, severe: 50 }, // dBZ reales (lectura exacta de RainViewer)
+  analysisFrames: 7,     // fotogramas usados para estimar el movimiento (parejas separadas 20 y 30 min)
+  playFrames: 7,         // fotogramas animados (última hora)
+  refreshMs: 5 * 60e3,
+  minRainPx: 150,        // píxeles con lluvia mínimos para fiarse del vector
+  nearKm: 300,           // solo se marca célula principal si está más cerca que esto o si te alcanza
+  boltKeepMin: 30,       // los rayos se muestran durante estos minutos
+  boltRangeKm: 1500,     // solo se guardan rayos a menos de esta distancia de la posición (Europa occidental desde Baleares)
+  boltNearKm: 50,        // radio del contador de rayos cercanos
+  hailDbz: 55,           // reflectividad a partir de la cual se avisa de posible granizo
+  trackDbz: 25,          // umbral para seguir la célula hacia atrás hasta su aparición
+  trackKm: 18,           // radio de búsqueda entre fotogramas al seguirla
+  sigmaKm: 180,          // peso gaussiano alrededor de la posición al correlar
+  cellSigmaKm: 90,       // ídem alrededor de la célula, para su movimiento propio
+  motDbz: 15,            // eco mínimo que cuenta para medir el movimiento
+  minScore: 0.25,        // parejas de fotogramas con menos parecido no cuentan
+  minPairs: 3,           // parejas coherentes mínimas para dar un rumbo general
+  sigMinPx: 1.0, sigMinRel: 0.15, // incertidumbre mínima del vector: 1 px/10 min (≈6 km/h) o el 15 % de la velocidad
+  fanMul: 2,             // ancho del abanico de rumbos (ajustado con casos reales)
+  coneK: 1,               // semiancho del cono de la célula = coneK × incertidumbre × tiempo (≈ la mitad de los casos, medido a 20-30 min)
+  probYes: 0.6, probMaybe: 0.2, // parte de los rumbos posibles que te alcanzan: «lluvia en…» / «puede llover»
+};
+const DEFAULT_POS = { lat: 39.5696, lng: 2.6502, name: 'Palma (por defecto)' };
+const RV_API = 'https://api.rainviewer.com/public/weather-maps.json';
+const $ = id => document.getElementById(id);
+
+// ---------- Estado ----------
+const S = { pos: loadPos(), frames: [], host: '', layers: new Map(), playList: [], idx: 0, playing: true, timer: null,
+            analysis: null, picking: false, grid: null, lastGen: 0, busy: false };
+
+const FC={ on:false, layer:null, base:null, h:1, timer:null, playing:false, ref:null, refAt:0 };
+function loadPos(){ try{ const p=JSON.parse(localStorage.getItem('tormentas.pos')); if(p&&isFinite(p.lat)&&isFinite(p.lng)) return p; }catch(e){} return {...DEFAULT_POS}; }
+function savePos(){ try{ localStorage.setItem('tormentas.pos', JSON.stringify(S.pos)); }catch(e){} }
+
+// ---------- Mapa ----------
+const map = L.map('map', { zoomControl:false, attributionControl:true, worldCopyJump:false }).setView([S.pos.lat, S.pos.lng], 8);
+L.control.zoom({ position:'topright' }).addTo(map);
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+  maxNativeZoom:16, maxZoom:18, attribution:'Mapa © Esri · radar © RainViewer · rayos © Blitzortung.org · previsión © DWD, Open-Meteo'
+}).addTo(map);
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
+  maxNativeZoom:16, maxZoom:18, opacity:.8, zIndex:8, pane:'overlayPane'
+}).addTo(map);
+const overlays = L.layerGroup().addTo(map);
+const homeIcon = L.divIcon({ className:'home', html:'<svg width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="6" fill="#ffb000" stroke="#0b1220" stroke-width="2"/><circle cx="13" cy="13" r="11" fill="none" stroke="#ffb000" stroke-width="1.5" opacity=".6"/></svg>', iconSize:[26,26], iconAnchor:[13,13] });
+let homeMarker = L.marker([S.pos.lat,S.pos.lng], { icon:homeIcon, keyboard:false }).addTo(map);
+let homeCircle = L.circle([S.pos.lat,S.pos.lng], { radius:CFG.radiusKm*1000, color:'#ffb000', weight:1, fill:false, dashArray:'4 4', interactive:false }).addTo(map);
+map.on('click', e => { if(!S.picking) return; S.picking=false; $('pick').classList.remove('active'); setPos({lat:e.latlng.lat, lng:e.latlng.lng, name:'Punto fijado'}); });
+
+function setPos(p){ S.pos=p; savePos(); homeMarker.setLatLng([p.lat,p.lng]); homeCircle.setLatLng([p.lat,p.lng]); map.panTo([p.lat,p.lng]); toast('Posición: '+p.name); analyze(); if(typeof boltRecenter==='function') boltRecenter(); if(typeof loadOutlook==='function') loadOutlook(true); if(typeof loadModels==='function') loadModels(true); if(FC.on) fcUpdate(); }
+
+// ---------- Fotogramas ----------
+async function fetchFrames(){
+  const r = await fetch(RV_API, { cache:'no-store' });
+  if(!r.ok) throw new Error('RainViewer '+r.status);
+  const j = await r.json();
+  S.host = j.host; S.lastGen = j.generated;
+  S.frames = (j.radar.past||[]).map(f=>({...f, kind:'past'})).concat((j.radar.nowcast||[]).map(f=>({...f, kind:'nowcast'})));
+}
+function tileUrl(f){ return `${S.host}${f.path}/512/{z}/{x}/{y}/2/1_1.png`; } // teselas de 512 px: la API gratuita sirve hasta z7 (= z8 con 512)
+function rebuildLayers(){
+  const past = S.frames.filter(f=>f.kind==='past');
+  const list = past.slice(-CFG.playFrames).concat(S.frames.filter(f=>f.kind==='nowcast'));
+  const keep = new Set(list.map(f=>f.path));
+  for(const [k,l] of S.layers){ if(!keep.has(k)){ map.removeLayer(l); S.layers.delete(k);} }
+  for(const f of list){ if(!S.layers.has(f.path)){ const l=L.tileLayer(tileUrl(f),{opacity:0, zIndex:5, tileSize:512, zoomOffset:-1, maxNativeZoom:8, maxZoom:18, crossOrigin:true}); l.addTo(map); S.layers.set(f.path,l);} }
+  S.playList = list;
+  $('slider').max = Math.max(0, list.length-1);
+  showFrame(list.length ? list.length-1 - (S.frames.some(f=>f.kind==='nowcast') ? S.frames.filter(f=>f.kind==='nowcast').length : 0) : 0);
+}
+function showFrame(i){
+  if(!S.playList.length) return;
+  S.idx = Math.max(0, Math.min(S.playList.length-1, i));
+  S.playList.forEach((f,k)=>S.layers.get(f.path).setOpacity(!FC.on && k===S.idx?0.72:0));
+  $('slider').value = S.idx;
+  const f=S.playList[S.idx];
+  $('ftime').textContent = hhmm(f.time) + (f.kind==='nowcast'?' ▸':'');
+  if(S.analysis && !FC.on) draw(S.analysis, (f.time-S.analysis.frameTime)/60);
+}
+function hhmm(t){ return new Date(t*1000).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}); }
+function tick(){
+  if(!S.playing || !S.playList.length) return;
+  const last = S.idx===S.playList.length-1;
+  S.timer = setTimeout(()=>{ showFrame(last?0:S.idx+1); tick(); }, last?1800:650);
+}
+function setPlaying(p){ S.playing=p; $('play').textContent=p?'⏸':'▶'; clearTimeout(S.timer); if(p) tick(); }
+$('play').onclick = ()=>setPlaying(!S.playing);
+$('slider').oninput = e=>{ setPlaying(false); showFrame(+e.target.value); };
+
+// ---------- Mosaico de análisis ----------
+// 2x2 teselas de 512px a zoom 6 (≈0,9 km/px en Baleares, ventana ≈ 950 km) centradas en la posición.
+const Z=6, NT=1<<Z, TS=512, NB=2, W=TS*NB;
+function gridFor(pos){
+  const x=(pos.lng+180)/360*NT, lr=pos.lat*Math.PI/180;
+  const y=(1-Math.log(Math.tan(lr)+1/Math.cos(lr))/Math.PI)/2*NT;
+  const tx0=Math.round(x)-1, ty0=Math.round(y)-1;
+  return { tx0, ty0, px:(x-tx0)*TS, py:(y-ty0)*TS, kmPerPx: 40075.016*Math.cos(lr)/(NT*TS) };
+}
+function pxToLatLng(g, px, py){
+  const x=g.tx0+px/TS, y=g.ty0+py/TS;
+  const lng=x/NT*360-180, n=Math.PI*(1-2*y/NT);
+  return L.latLng(Math.atan(Math.sinh(n))*180/Math.PI, lng);
+}
+function loadImg(url){ return new Promise((res,rej)=>{ const im=new Image(); im.crossOrigin='anonymous'; im.onload=()=>res(im); im.onerror=()=>rej(new Error('tile')); im.src=url; }); }
+// ---------- Lectura exacta de dBZ ----------
+// Paleta 2 de RainViewer (Universal Blue): la transparencia codifica −10…14 dBZ y cada color un dBZ entero de 15 a 95.
+const UB='88ddee6cd1eb51c5e836bae51baee200a3e0009ad50091ca0088bf007fb40077aa0070a300699c006295005b8e005588005180004e78004a70004768ffee00ffe000ffd200ffc500ffb700ffaa00ff9f00ff9500ff8b00ff8100ff4400f23600e62800d91b00cd0d00c10000a800008f00007600005d0000ffaaffff9fffff95ffff8bffff81ffff77ffff6cffff62ffff58ffff4effffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff0000ff00';
+const UB_MAP=new Map(), UB_RGB=[];
+for(let i=0;i<UB.length/6;i++){ const c=parseInt(UB.substr(i*6,6),16); if(!UB_MAP.has(c)) UB_MAP.set(c,15+i); UB_RGB.push([c>>16,(c>>8)&255,c&255]); }
+function dbzOf(r,g,b,a){
+  if(a===0) return 0;
+  if(a<255) return Math.max(1, Math.min(14, a<=100 ? Math.round(-10+(a-20)*0.1875) : 5+(a-100)/10));
+  const k=(r<<16)|(g<<8)|b; let d=UB_MAP.get(k);
+  if(d===undefined){ let bd=1e9; for(let i=0;i<UB_RGB.length;i++){ const c=UB_RGB[i], e=(c[0]-r)**2+(c[1]-g)**2+(c[2]-b)**2; if(e<bd){ bd=e; d=15+i; } } UB_MAP.set(k,d); } // color no exacto: el más parecido
+  return d;
+}
+async function tilesData(frame, tx0, ty0, nb, scheme){ // nb×nb teselas de 512 px en un lienzo → píxeles RGBA
+  const c=document.createElement('canvas'); c.width=c.height=TS*nb; const ctx=c.getContext('2d',{willReadFrequently:true}), jobs=[];
+  for(let j=0;j<nb;j++)for(let i=0;i<nb;i++) jobs.push(loadImg(`${S.host}${frame.path}/${TS}/${Z}/${tx0+i}/${ty0+j}/${scheme}/0_0.png`).then(im=>{ ctx.drawImage(im,i*TS,j*TS); return 1; }).catch(()=>0));
+  const ok=(await Promise.all(jobs)).reduce((a,b)=>a+b,0);
+  return { ok, d: ok?ctx.getImageData(0,0,TS*nb,TS*nb).data:null };
+}
+// Campo de dBZ. Primero el formato en bruto de RainViewer (rojo = dBZ+32, opaco = con cobertura de radar): da además
+// la máscara de cobertura (f.cov). Si falla o no tiene la forma esperada, la paleta 2 (mismos dBZ, sin cobertura).
+S.rawFail=0; S.rawFailAt=0;
+async function loadDbz(frame, tx0, ty0, nb){
+  const n=TS*nb*TS*nb;
+  if(S.rawFail>=3 && Date.now()-S.rawFailAt>30*60e3) S.rawFail=0;
+  if(S.rawFail<3){
+    const t=await tilesData(frame,tx0,ty0,nb,255);
+    if(t.ok===nb*nb){ const f=new Float32Array(n), cov=new Uint8Array(n), d=t.d; let bad=0, nc=0;
+      for(let p=0,q=0;p<n;p++,q+=4){ const a=d[q+3]; if(a===255){ cov[p]=1; nc++; if(d[q+2]!==0) bad++; const r=d[q]; f[p]=r?Math.max(1,r-32):0; } else if(a!==63&&a!==0) bad++; }
+      if(bad<n/1000 && nc>0){ S.rawFail=0; f.cov=cov; return f; } }
+    S.rawFail++; S.rawFailAt=Date.now();
+  }
+  const t=await tilesData(frame,tx0,ty0,nb,2); if(!t.ok) throw new Error('Sin teselas de radar');
+  const f=new Float32Array(n), d=t.d; for(let p=0,q=0;p<n;p++,q+=4) f[p]=dbzOf(d[q],d[q+1],d[q+2],d[q+3]);
+  f.cov=null; return f;
+}
+function loadField(frame, g){ return loadDbz(frame, g.tx0, g.ty0, NB); }
+function pool(f,k){ const w=W/k, o=new Float32Array(w*w); for(let y=0;y<w;y++)for(let x=0;x<w;x++){let s=0;for(let j=0;j<k;j++){const r=(y*k+j)*W+x*k;for(let i=0;i<k;i++)s+=f[r+i];} o[y*w+x]=s/(k*k);} return o; }
+// ---------- Movimiento: correlación entre fotogramas separados 20 y 30 min, con ajuste de décimas de píxel ----------
+function poolW(f,w,k){ const wo=w/k, o=new Float32Array(wo*wo); for(let y=0;y<wo;y++)for(let x=0;x<wo;x++){ let s=0; for(let j=0;j<k;j++){ const r=(y*k+j)*w+x*k; for(let i=0;i<k;i++) s+=f[r+i]; } o[y*wo+x]=s/(k*k); } return o; }
+function pyramid(F){ const m=new Float32Array(W*W); for(let i=0;i<m.length;i++) m[i]=F[i]>=CFG.motDbz?F[i]:0; const p4=poolW(m,W,4); return { p4, p8:poolW(p4,W/4,2) }; }
+function gaussW(w,cx,cy,sig){ const o=new Float32Array(w*w), s2=2*sig*sig; for(let y=0;y<w;y++)for(let x=0;x<w;x++) o[y*w+x]=Math.exp(-((x-cx)**2+(y-cy)**2)/s2); return o; }
+function mulW(a,b){ const o=new Float32Array(a.length); for(let i=0;i<o.length;i++) o[i]=a[i]*b[i]; return o; }
+// Parecido (coseno) entre A(p) y B(p+d) sobre el solape.
+function corrAt(A,B,w,dx,dy){
+  let sab=0,saa=0,sbb=0; const y0=Math.max(0,-dy), y1=Math.min(w,w-dy), x0=Math.max(0,-dx), x1=Math.min(w,w-dx);
+  for(let y=y0;y<y1;y++){ const ra=y*w, rb=(y+dy)*w+dx; for(let x=x0;x<x1;x++){ const a=A[ra+x], b=B[rb+x]; sab+=a*b; saa+=a*a; sbb+=b*b; } }
+  return sab/Math.sqrt(saa*sbb+1e-9);
+}
+// Desplazamiento de a hacia b (px a resolución completa): búsqueda gruesa a 1/8, fina a 1/4 y parábola por el máximo.
+function shiftOf(a,b,range8){
+  let c={dx:0,dy:0,s:-1};
+  for(let dy=-range8;dy<=range8;dy++)for(let dx=-range8;dx<=range8;dx++){ const s=corrAt(a.w8,b.w8,W/8,dx,dy); if(s>c.s) c={dx,dy,s}; }
+  const memo=new Map(), at=(dx,dy)=>{ const k=dx*1000+dy; if(!memo.has(k)) memo.set(k,corrAt(a.w4,b.w4,W/4,dx,dy)); return memo.get(k); };
+  let bx=c.dx*2, by=c.dy*2, bs=-1;
+  for(let dy=c.dy*2-2;dy<=c.dy*2+2;dy++)for(let dx=c.dx*2-2;dx<=c.dx*2+2;dx++){ const s=at(dx,dy); if(s>bs){ bs=s; bx=dx; by=dy; } }
+  const sub=(m,z,p)=>{ const d=m-2*z+p; return d<-1e-9?Math.max(-0.5,Math.min(0.5,0.5*(m-p)/d)):0; };
+  return { dx:(bx+sub(at(bx-1,by),bs,at(bx+1,by)))*4, dy:(by+sub(at(bx,by-1),bs,at(bx,by+1)))*4, score:bs };
+}
+function wMedian(xs,ws){ const o=xs.map((x,i)=>[x,ws[i]]).sort((a,b)=>a[0]-b[0]), tot=ws.reduce((a,b)=>a+b,0); let acc=0; for(const [x,w] of o){ acc+=w; if(acc>=tot/2) return x; } return o[o.length-1][0]; }
+// Movimiento alrededor de (cx,cy), en px por 10 min. pyr/times: últimos fotogramas en orden (hasta 7). null si no hay nada coherente.
+// spread = desacuerdo entre parejas (px/10 min): de ahí sale la incertidumbre del rumbo.
+function motionAt(pyr,times,g,cx,cy,sigmaKm,minPairs){
+  const sig=sigmaKm/g.kmPerPx, g4=gaussW(W/4,cx/4,cy/4,sig/4), g8=gaussW(W/8,cx/8,cy/8,sig/8);
+  const fr=pyr.map(p=>({ w4:mulW(p.p4,g4), w8:mulW(p.p8,g8) })), n=fr.length, est=[];
+  for(const lag of [2,3]) for(let j=n-1;j-lag>=Math.max(0,n-6);j--){
+    const dt=(times[j]-times[j-lag])/600; if(Math.abs(dt-lag)>0.01) continue;  // hueco en la serie
+    const r=shiftOf(fr[j-lag],fr[j],lag===2?6:8);                              // hasta ±48 / ±64 px ≈ 135 / 120 km/h
+    est.push({ dx:r.dx/dt, dy:r.dy/dt, score:r.score, lag });
+  }
+  const good=est.filter(e=>e.score>=CFG.minScore); if(good.length<2) return null;
+  const ws=good.map(e=>e.score), mx=wMedian(good.map(e=>e.dx),ws), my=wMedian(good.map(e=>e.dy),ws);
+  const tol=Math.max(3,0.5*Math.hypot(mx,my)), keep=good.filter(e=>Math.hypot(e.dx-mx,e.dy-my)<=tol); if(keep.length<(minPairs||2)) return null;
+  const sw=keep.reduce((s,e)=>s+e.score,0), dx=keep.reduce((s,e)=>s+e.dx*e.score,0)/sw, dy=keep.reduce((s,e)=>s+e.dy*e.score,0)/sw;
+  const spread=Math.sqrt(keep.reduce((s,e)=>s+e.score*((e.dx-dx)**2+(e.dy-dy)**2),0)/sw);
+  const l3=keep.filter(e=>e.lag===3), c30=l3.length?l3.reduce((s,e)=>s+e.score,0)/l3.length:sw/keep.length;
+  return { dx, dy, score:sw/keep.length, spread, pairs:keep.length, total:est.length, c30 };
+}
+// Incertidumbre del vector (px/10 min) y abanico de 17 rumbos posibles (centro + dos anillos) con su peso.
+function vSigma(v){ return CFG.fanMul*Math.max(v.spread, CFG.sigMinPx, CFG.sigMinRel*Math.hypot(v.dx,v.dy)); }
+function fan(v){
+  const sig=vSigma(v), ms=[{dx:v.dx,dy:v.dy,w:1}];
+  for(const [r,w] of [[0.8,0.73],[1.6,0.28]]) for(let a=0;a<8;a++) ms.push({ dx:v.dx+r*sig*Math.cos(a*Math.PI/4), dy:v.dy+r*sig*Math.sin(a*Math.PI/4), w });
+  const tot=ms.reduce((s,m)=>s+m.w,0); ms.forEach(m=>m.w/=tot); return ms;
+}
+function discOffsets(rPx){ const o=[]; for(let j=-rPx;j<=rPx;j++)for(let i=-rPx;i<=rPx;i++) if(i*i+j*j<=rPx*rPx) o.push([i,j]); return o; }
+// Máximo en el disco. Con máscara de cobertura (cov), NaN si menos de la mitad del disco tiene radar.
+function maxIn(F, w, x, y, disc, cov){ let m=0, nc=0; const xi=Math.round(x), yi=Math.round(y); if(xi<0||yi<0||xi>=w||yi>=w) return NaN;
+  for(const [i,j] of disc){ const xx=xi+i, yy=yi+j; if(xx<0||yy<0||xx>=w||yy>=w) continue; const p=yy*w+xx; if(cov&&!cov[p]) continue; nc++; const v=F[p]; if(v>m) m=v; }
+  return cov && nc*2<disc.length ? NaN : m; }
+function maxAt(F, x, y, disc){ return maxIn(F, W, x, y, disc); }
+function loadTile(frame, tx, ty){ return loadDbz(frame, tx, ty, 1); } // una sola tesela de 512 px → dBZ
+S.sparkCache=new Map();
+async function discMaxForFrame(frame, g, field){ // máximo dBZ en el disco alrededor de la posición, para un fotograma
+  const key=`${frame.path}|${g.tx0},${g.ty0},${Math.round(g.px)},${Math.round(g.py)}`;
+  if(S.sparkCache.has(key)) return S.sparkCache.get(key);
+  const disc=discOffsets(Math.max(2,Math.round(CFG.radiusKm/g.kmPerPx))); let v;
+  if(field) v=maxAt(field,g.px,g.py,disc);
+  else { const ix=g.px>=TS?1:0, iy=g.py>=TS?1:0; try{ const f=await loadTile(frame,g.tx0+ix,g.ty0+iy); v=maxIn(f,TS,g.px-ix*TS,g.py-iy*TS,disc); }catch(e){ v=NaN; } }
+  if(Number.isNaN(v)) v=0; S.sparkCache.set(key,v); if(S.sparkCache.size>300) S.sparkCache.delete(S.sparkCache.keys().next().value); return v;
+}
+// Lo que pasará sobre la posición minuto a minuto si el campo actual se desplaza con v (px/10 min).
+function etaSeries(F, v, g, disc, cov){ const out=[]; for(let t=0;t<=CFG.horizonMin;t++) out.push(maxIn(F, W, g.px-v.dx*t/10, g.py-v.dy*t/10, disc, cov)); return out; }
+function findCell(F, g, v){
+  // Célula principal: entre los ecos fuertes (≥40 dBZ), la que con el vector actual pasa más cerca de la posición
+  // (desempate por distancia). Si no hay ecos fuertes, el eco ≥35 más cercano; si tampoco, el ≥20 más cercano.
+  const hv=v?Math.hypot(v.dx,v.dy):0, tmax=CFG.horizonMin/10, nearPx=CFG.nearKm/g.kmPerPx, reachPx=2*CFG.radiusKm/g.kmPerPx;
+  const pick=(thr,useCourse)=>{ let best=null;
+    for(let y=0;y<W;y+=3)for(let x=0;x<W;x+=3){ const d=F[y*W+x]; if(d<thr) continue;
+      const rx=g.px-x, ry=g.py-y, dist=Math.hypot(rx,ry); let score=dist, ca=dist;
+      if(useCourse && hv>0.5){ let t=(rx*v.dx+ry*v.dy)/(hv*hv); t=Math.max(0,Math.min(tmax,t)); ca=Math.hypot(x+v.dx*t-g.px, y+v.dy*t-g.py); score=ca+0.15*dist; }
+      if(dist>nearPx && ca>reachPx) continue; // lejana y sin venir hacia aquí: no es «tu» célula
+      if(!best||score<best.score) best={x,y,score,thr}; }
+    return best; };
+  const seed=pick(CFG.thr.strong,true)||pick(35,false)||pick(CFG.thr.light,false);
+  if(!seed) return null;
+  // La célula es la mancha CONECTADA al punto elegido (relleno por vecinos), no todo lo que hay alrededor:
+  // así no se mezclan ecos separados. Límite de 40 km para no tragarse un frente entero.
+  const thr=Math.min(seed.thr,35), R=Math.round(40/g.kmPerPx), seen=new Uint8Array(W*W), stack=[seed.y*W+seed.x];
+  let sx=0,sy=0,n=0,mx=0,x0=W,y0=W,x1=0,y1=0; seen[stack[0]]=1;
+  while(stack.length){ const i=stack.pop(), x=i%W, y=(i-x)/W, d=F[i];
+    sx+=x;sy+=y;n++; if(d>mx)mx=d; if(x<x0)x0=x; if(x>x1)x1=x; if(y<y0)y0=y; if(y>y1)y1=y;
+    for(const [nx,ny] of [[x+1,y],[x-1,y],[x,y+1],[x,y-1]]){ if(nx<0||ny<0||nx>=W||ny>=W||Math.abs(nx-seed.x)>R||Math.abs(ny-seed.y)>R) continue;
+      const j=ny*W+nx; if(seen[j]||F[j]<thr) continue; seen[j]=1; stack.push(j); } }
+  const pad=Math.round(3/g.kmPerPx);
+  return { x:sx/n, y:sy/n, x0:x0-pad, y0:y0-pad, x1:x1+pad, y1:y1+pad, maxDbz:mx, distKm:Math.hypot(sx/n-g.px, sy/n-g.py)*g.kmPerPx, strong:seed.thr>=CFG.thr.strong };
+}
+
+// ---------- Seguimiento de la célula hacia atrás ----------
+S.halfCache=new Map();
+async function halfFieldFor(frame,g,full){ // campo a media resolución (512×512) en caché por fotograma
+  const key=`${frame.path}|${g.tx0},${g.ty0}`;
+  if(S.halfCache.has(key)) return S.halfCache.get(key);
+  const h=pool(full||await loadField(frame,g),2); S.halfCache.set(key,h);
+  if(S.halfCache.size>30) S.halfCache.delete(S.halfCache.keys().next().value);
+  return h;
+}
+function trackBack(halves, frames, cell, v, g){
+  // Desde la posición actual, retrocede fotograma a fotograma: posición esperada = actual − vector,
+  // y allí busca el centroide (ponderado por intensidad) de los ecos ≥ trackDbz. Se para cuando la célula no existía.
+  // Umbral adaptado: en células débiles baja hasta 15 dBZ. Se tolera un fotograma en que el radar la pierda.
+  const W2=W/2, R=Math.max(3,Math.round(CFG.trackKm/(g.kmPerPx*2))), R2=R*R, thr=Math.max(15,Math.min(CFG.trackDbz,cell.maxDbz-12)), out=[];
+  let px=cell.x/2, py=cell.y/2, miss=0;
+  for(let k=halves.length-2;k>=0;k--){
+    const dt=(frames[k+1].time-frames[k].time)/600, ex=px-v.dx/2*dt, ey=py-v.dy/2*dt, H=halves[k];
+    // semilla: el píxel con eco más cercano a la posición esperada; luego solo su mancha conectada
+    let seed=-1, bd=Infinity;
+    for(let y=Math.max(0,Math.round(ey-R));y<=Math.min(W2-1,Math.round(ey+R));y++)for(let x=Math.max(0,Math.round(ex-R));x<=Math.min(W2-1,Math.round(ex+R));x++){
+      const dd=(x-ex)**2+(y-ey)**2; if(dd>R2||H[y*W2+x]<thr) continue; if(dd<bd){ bd=dd; seed=y*W2+x; } }
+    let sx=0,sy=0,sw=0,n=0,mx=0;
+    if(seed>=0){ const seen=new Set([seed]), st=[seed], sxx=seed%W2, syy=(seed-sxx)/W2, L2=2*R;
+      while(st.length){ const i=st.pop(), x=i%W2, y=(i-x)/W2, d=H[i], w=d-thr+1; sx+=x*w; sy+=y*w; sw+=w; n++; if(d>mx) mx=d;
+        for(const [nx,ny] of [[x+1,y],[x-1,y],[x,y+1],[x,y-1]]){ if(nx<0||ny<0||nx>=W2||ny>=W2||Math.abs(nx-sxx)>L2||Math.abs(ny-syy)>L2) continue;
+          const j=ny*W2+nx; if(seen.has(j)||H[j]<thr) continue; seen.add(j); st.push(j); } } }
+    if(n<3){ if(++miss>1) break; px=ex; py=ey; continue; }
+    miss=0; px=sx/sw; py=sy/sw; out.unshift({x:px*2,y:py*2,time:frames[k].time,dbz:mx});
+  }
+  return out;
+}
+
+// ---------- Análisis ----------
+async function analyze(){
+  if(!S.frames.length) return;
+  if(S.busy){ S.rerun=true; return; }
+  S.busy=true;
+  try{
+    const g=gridFor(S.pos); S.grid=g;
+    const allPast=S.frames.filter(f=>f.kind==='past');
+    const past=allPast.slice(-CFG.analysisFrames);
+    const fields=await Promise.all(past.map(f=>loadField(f,g)));
+    const fieldOf=new Map(past.map((f,i)=>[f.path,fields[i]]));
+    const F=fields[fields.length-1];
+    let rainPx=0; for(let i=0;i<F.length;i++) if(F[i]>=CFG.thr.light) rainPx++;
+    const pyr=fields.map(pyramid), times=past.map(f=>f.time);
+    let v = rainPx>=CFG.minRainPx ? motionAt(pyr,times,g,g.px,g.py,CFG.sigmaKm,CFG.minPairs) : null, vSrc='radar';
+    const latest=past[past.length-1];
+    // Viento a 700 hPa de los modelos: rumbo de reserva cuando hay lluvia pero el radar no da un vector (abanico ancho).
+    const wv=windVec(latest.time,g);
+    if(!v && wv && rainPx>=CFG.minRainPx && wv.px>=MIX.windMinPx){ v={ dx:wv.dx, dy:wv.dy, spread:Math.max(MIX.windSigPx,MIX.windSigRel*wv.px)/CFG.fanMul, score:0, pairs:0, c30:0 }; vSrc='viento'; }
+    const ageMin=Math.max(0,(Date.now()/1000-latest.time)/60);
+    const res={ g, F, v, vSrc, wind:wv, rainPx, ageMin, frameTime:latest.time, computedAt:Date.now() };
+    let nearPx=0; { const R2=(CFG.nearKm/g.kmPerPx)**2; for(let y=0;y<W;y+=2)for(let x=0;x<W;x+=2){ if(F[y*W+x]>=CFG.thr.light && (x-g.px)**2+(y-g.py)**2<=R2) nearPx++; } }
+    res.nearPx=nearPx*4;
+    const disc=discOffsets(Math.max(2,Math.round(CFG.radiusKm/g.kmPerPx)));
+    const now0=maxIn(F,W,g.px,g.py,disc,F.cov); res.noCov=Number.isNaN(now0); // la posición está fuera de la cobertura del radar
+    res.now=res.noCov?0:now0; // sin rumbo, lo que hay sobre la posición en el último fotograma
+    if(v){
+      const sp=Math.hypot(v.dx,v.dy)*g.kmPerPx*6; // km/h
+      res.speedKmh=sp; res.bearing=(Math.atan2(v.dx,-v.dy)*180/Math.PI+360)%360;
+      res.series=etaSeries(F,v,g,disc,F.cov);
+      // El fotograma tiene ageMin minutos: el índice a0 de la serie es "ahora". Todo lo demás se da relativo a a0.
+      const a0=Math.min(res.series.length-1, Math.round(ageMin));
+      res.lastValid=res.series.findIndex(x=>Number.isNaN(x)); if(res.lastValid<0) res.lastValid=res.series.length;
+      res.horizon=Math.max(0,res.lastValid-a0); // minutos de antelación realmente cubiertos (ventana y cobertura del radar)
+      // Abanico: la misma extrapolación con 17 rumbos posibles alrededor del medido. La parte (ponderada) que te alcanza
+      // es la probabilidad; la hora es la del rumbo central o, si ese no llega, la mediana de los que sí.
+      const members=fan(v).map(m=>({ w:m.w, s:etaSeries(F,m,g,disc) }));
+      const firstIn=(s,thr)=>{ for(let k=a0;k<res.lastValid;k++) if(s[k]>=thr) return k-a0; return null; };
+      const stat=thr=>{ const c=firstIn(res.series,thr), hits=members.map(m=>[firstIn(m.s,thr),m.w]).filter(h=>h[0]!=null).sort((a,b)=>a[0]-b[0]);
+        const p=hits.reduce((a,h)=>a+h[1],0); if(!hits.length) return { p:0, t:null };
+        let acc=0, med=hits[hits.length-1][0]; for(const [t,w] of hits){ acc+=w; if(acc>=p/2){ med=t; break; } }
+        return { p, t:c!=null?c:med, lo:hits[0][0], hi:hits[hits.length-1][0], central:c!=null }; };
+      res.st={ light:stat(CFG.thr.light), strong:stat(CFG.thr.strong), severe:stat(CFG.thr.severe) };
+      const etaOf=st=>st.p>=CFG.probMaybe?st.t:null;
+      res.eta={ light:etaOf(res.st.light), strong:etaOf(res.st.strong), severe:etaOf(res.st.severe) };
+      const cL=firstIn(res.series,CFG.thr.light);
+      if(cL!=null){ let e=cL+a0; while(e<res.lastValid && res.series[e]>=CFG.thr.light) e++; res.startLight=cL; res.endLight=e-a0; res.endOpen=(e>=res.lastValid); }
+      res.now=a0<res.lastValid?res.series[a0]:0;
+      res.cell=findCell(F,g,v);
+      // Célula lejana que no viene hacia aquí: no se marca, para no señalar tormentas de otra región.
+      res.far = res.nearPx<CFG.minRainPx && res.eta.light==null;
+      if(res.far) res.cell=null;
+      if(res.cell){ // movimiento propio de la célula: la misma correlación, centrada en ella y más local
+        const m=motionAt(pyr,times,g,res.cell.x,res.cell.y,CFG.cellSigmaKm), u=m||v;
+        res.cell.vel={ dx:u.dx, dy:u.dy, sig:vSigma(u), kmh:Math.hypot(u.dx,u.dy)*g.kmPerPx*6, bearing:(Math.atan2(u.dx,-u.dy)*180/Math.PI+360)%360, src:m?'célula':'general' }; }
+      // Fiabilidad: parecido entre fotogramas a 30 min una vez desplazados, parejas coherentes y acuerdo entre ellas.
+      const rel=v.spread/Math.max(1,Math.hypot(v.dx,v.dy));
+      res.conf = (v.c30>=0.7 && rel<=0.3) ? 'alta' : (v.c30>=0.5) ? 'media' : 'baja';
+      // Comprobación con el viento en altura: si el rumbo medido se aparta 30° o más, la fiabilidad baja un escalón.
+      if(vSrc==='viento') res.conf='baja';
+      else if(wv && wv.px>=MIX.windMinPx && Math.hypot(v.dx,v.dy)>=MIX.windMinPx){
+        res.windDiff=Math.abs(Math.atan2(v.dx*wv.dy-v.dy*wv.dx, v.dx*wv.dx+v.dy*wv.dy))*180/Math.PI;
+        if(res.windDiff>=MIX.windDiffDeg) res.conf = res.conf==='alta'?'media':'baja'; }
+    }
+    res.blk=radarBlocks(res,disc);
+    if(res.cell){ const h5=await Promise.all(past.map((f,i)=>halfFieldFor(f,g,fields[i]))); res.cell.trail=trackBack(h5,past,res.cell,res.cell.vel,g); }
+    S.analysis=res; render(res); const cur=S.playList[S.idx]; draw(res, cur?(cur.time-res.frameTime)/60:0);
+    if(res.cell){ // estela completa: hasta 2 h atrás (fotogramas antiguos a media resolución, en caché)
+      const hAll=await Promise.all(allPast.map(f=>halfFieldFor(f,g,fieldOf.get(f.path)||null)));
+      res.cell.trail=trackBack(hAll,allPast,res.cell,res.cell.vel,g);
+      if(S.analysis===res){ const cur2=S.playList[S.idx]; draw(res, cur2?(cur2.time-res.frameTime)/60:0); } }
+    // Sparkline: máximo sobre la posición en cada uno de los fotogramas de las últimas 2 h (teselas sueltas para los antiguos).
+    res.spark=await Promise.all(allPast.map(f=>discMaxForFrame(f,g,fieldOf.get(f.path)||null)));
+    res.sparkTimes=allPast.map(f=>f.time); renderSpark(res);
+  }catch(e){ console.error(e); $('headline').textContent='No se pudo analizar el radar'; $('sub').textContent=e.message; $('dot').className='dot'; }
+  finally{ S.busy=false; if(S.rerun){ S.rerun=false; analyze(); } }
+}
+const DIRS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'];
+const dirName=b=>DIRS[Math.round(b/22.5)%16];
+const fmtMin=m=>{ if(m==null) return '—'; const r=Math.round(m); return r<1?'ahora':r<60?`${r} min`:`${Math.floor(r/60)} h ${String(r%60).padStart(2,'0')}`; };
+function render(r){
+  const elapsed=(Date.now()-r.computedAt)/60e3; // minutos desde el análisis: cuenta atrás entre fotogramas
+  const age=Math.round(r.ageMin+elapsed);
+  $('agenote').textContent=`radar de las ${hhmm(r.frameTime)} (hace ${age} min)`;
+  const adj=t=>t==null?null:Math.max(0,t-elapsed);
+  let head, sub, cls;
+  if(r.noCov){ head='Sin cobertura de radar sobre tu posición'; sub='Aquí no llega ningún radar de la red: no se puede saber si llueve ni avisar.'; cls='warn'; }
+  else if(r.rainPx<CFG.minRainPx){ head='Sin precipitación relevante en unos 450 km'; sub='El radar no muestra ecos significativos alrededor de tu posición.'; cls='ok'; }
+  else if(r.v && r.far){ head=`Sin lluvia a menos de ${CFG.nearKm} km`; sub = r.vSrc==='viento' ? `Hay ecos más lejos; el radar no da su rumbo, pero con el viento a 3000 m (hacia el ${dirName(r.bearing)} a ${Math.round(r.speedKmh)} km/h) no te alcanzan en ${fmtMin(r.horizon)}.` : `Hay ecos más lejos (se mueven hacia el ${dirName(r.bearing)} a ${Math.round(r.speedKmh)} km/h) pero con ese rumbo no te alcanzan en ${fmtMin(r.horizon)}.`; cls='ok'; }
+  else if(!r.v){ sub='Los fotogramas no son coherentes entre sí. Mira la animación.';
+    if(r.now>=CFG.thr.strong){ head='Lluvia fuerte sobre tu posición ahora'; cls='bad'; sub='No se puede estimar hacia dónde va. '+sub; }
+    else if(r.now>=CFG.thr.light){ head='Ya llueve sobre tu posición'; cls='warn'; sub='No se puede estimar hacia dónde va. '+sub; }
+    else{ head='Hay lluvia cerca, pero no se puede estimar el rumbo'; cls='warn'; } }
+  else{
+    const from=dirName((r.bearing+180)%360), to=dirName(r.bearing), Lt=r.st.light, St=r.st.strong, viento=r.vSrc==='viento', yes=viento?2:CFG.probYes, may=CFG.probMaybe; // con rumbo de reserva nunca se da aviso firme
+    const de10=p=>Math.max(1,Math.min(9,Math.round(p*10)));
+    const mov = r.speedKmh<6 ? 'Casi estacionaria' : `Viene del ${from} hacia el ${to} a ${Math.round(r.speedKmh)} km/h`;
+    sub = viento ? `El radar no da un rumbo claro: uso el viento a 3000 m de los modelos (hacia el ${to} a ${Math.round(r.speedKmh)} km/h) · fiabilidad baja.` : `${mov} · fiabilidad ${r.conf}.`;
+    if(r.windDiff>=MIX.windDiffDeg) sub+=` El viento a 3000 m va hacia el ${dirName(r.wind.bearing)}, no coincide con ese rumbo.`;
+    const margen=st=>{ if(st.hi-st.lo>=10 && adj(st.hi)>0) sub+=` Según el rumbo exacto, entre ${fmtMin(adj(st.lo))} y ${fmtMin(adj(st.hi))}.`; if(adj(st.t)>60) sub+=' A más de una hora la hora es orientativa.'; };
+    if(r.now>=CFG.thr.strong){ head='Lluvia fuerte sobre tu posición ahora'; cls='bad'; }
+    else if(r.now>=CFG.thr.light){ head='Ya llueve sobre tu posición'; cls='warn'; if(St.p>=yes) head+=` · fuerte en ${fmtMin(adj(St.t))}`; else if(St.p>=may) head+=' · puede ser fuerte'; }
+    else if(Lt.p>=yes && St.p>=yes){ head=`Lluvia fuerte en ${fmtMin(adj(St.t))}`; cls=adj(St.t)<30?'bad':'warn'; margen(St); }
+    else if(Lt.p>=yes){ head=`Lluvia en ${fmtMin(adj(Lt.t))}`+(St.p>=may?', puede ser fuerte':', sin ecos fuertes en tu ruta'); cls='warn'; margen(Lt); }
+    else if(Lt.p>=may){ head=`Puede llover en unos ${fmtMin(adj(Lt.t))}: pasa cerca`; cls='warn'; sub+=` Te alcanza en ${de10(Lt.p)} de cada 10 rumbos posibles.`; if(St.p>=may) sub+=' Lleva ecos fuertes.'; }
+    else{ head=`Con ${viento?'ese viento':'el rumbo actual'} no te afecta en ${fmtMin(adj(r.horizon))}`; cls='ok'; if(r.horizon<CFG.horizonMin-20) sub+=' (límite de la cobertura del radar).'; if(r.cell){ const cv=r.cell.vel; sub+=` Célula principal a ${Math.round(r.cell.distKm)} km`+(viento&&cv.src!=='célula'?'.':`, ${cv.kmh<3?'casi parada':`va hacia el ${dirName(cv.bearing)} a ${Math.round(cv.kmh)} km/h`}.`); } }
+    if(r.cell && r.cell.maxDbz>=CFG.hailDbz) sub+=` Ecos de ${Math.round(r.cell.maxDbz)} dBZ en la célula: posible granizo.`;
+    if(r.endLight!=null && Lt.p>=yes) sub+=r.endOpen?` Lluvia durante más de ${fmtMin(r.endLight-r.startLight)}.`:` Duración estimada ${fmtMin(r.endLight-r.startLight)}.`;
+    if(r.conf==='baja' && !viento) sub+=' Tormentas de formación local: fíate más de la animación que del número.';
+  }
+  $('headline').textContent=head; $('sub').textContent=sub; $('dot').className='dot '+cls;
+  if(typeof boltRender==='function') boltRender(true);
+  const celda=st=>st.p<CFG.probMaybe?'—':fmtMin(adj(st.t))+(st.p>=CFG.probYes&&r.vSrc!=='viento'?'':' ?'); // «?» = solo en parte de los rumbos posibles
+  $('eLight').textContent = r.v&&!r.noCov?celda(r.st.light):'—';
+  $('eStrong').textContent = r.v&&!r.noCov?celda(r.st.strong):'—';
+  $('eSevere').textContent = r.v&&!r.noCov?celda(r.st.severe):'—';
+  $('eDir').textContent = r.v&&!r.noCov?(r.speedKmh<6?'estac.':`${r.vSrc==='viento'?'≈':''}${dirName(r.bearing)} ${Math.round(r.speedKmh)}`):'—';
+  renderMix();
+}
+function draw(r, dtMin){
+  // dtMin: minutos del fotograma mostrado respecto al analizado (negativo en fotogramas antiguos).
+  overlays.clearLayers();
+  if(!r.v || !r.cell) return;
+  const g=r.g, v=r.v, c=r.cell; dtMin=dtMin||0;
+  const cv=c.vel;
+  const moving=cv.kmh>=3, P=(x,y)=>pxToLatLng(g,x,y), at=t=>P(c.x+cv.dx*t/10, c.y+cv.dy*t/10);
+  const hail=c.maxDbz>=CFG.hailDbz, col=hail?'#ff3b30':'#f2f5fa', trail=c.trail||[];
+  const PAST='#3ddc84', FUT='#ffd400';
+  // Etiquetas fijas solo si no se pisan (si no, aparecen al tocar el punto)
+  const placed=[]; const tip=(layer,text,dir)=>{ const p=map.latLngToContainerPoint(layer.getLatLng());
+    const ok=placed.every(q=>Math.hypot(p.x-q.x,p.y-q.y)>44); if(ok) placed.push(p);
+    layer.bindTooltip(text,{permanent:ok,direction:dir||'right',className:'tt',offset:[6,0]}); return layer; };
+  // 1) Recuadro de la célula en el fotograma que se está viendo: posición observada si la hay, si no extrapolada
+  const shownT=r.frameTime+dtMin*60, obs=trail.find(t=>Math.abs(t.time-shownT)<150);
+  const bx=obs?obs.x:c.x+(moving?cv.dx*dtMin/10:0), by=obs?obs.y:c.y+(moving?cv.dy*dtMin/10:0), hw=(c.x1-c.x0)/2, hh=(c.y1-c.y0)/2;
+  placed.push(map.latLngToContainerPoint(P(bx+hw,by))); // la etiqueta del recuadro (a su derecha) también ocupa sitio
+  L.polygon([[bx-hw,by-hh],[bx+hw,by-hh],[bx+hw,by+hh],[bx-hw,by+hh]].map(([x,y])=>P(x,y)),{color:col,weight:2,fill:false,opacity:.9,interactive:false})
+    .bindTooltip(`Célula · ${Math.round(c.maxDbz)} dBZ${hail?' · posible granizo':''}${moving?` · ${dirName(cv.bearing)} ${Math.round(cv.kmh)} km/h${cv.src==='célula'?'':' (provisional)'}`:' · casi parada'}`,{permanent:true,direction:'right',className:'tt',offset:[4,0]}).addTo(overlays);
+  // 2) Pasado: recorrido observado desde su aparición hasta el último fotograma
+  if(trail.length){
+    L.polyline(trail.map(t=>P(t.x,t.y)).concat([P(c.x,c.y)]),{color:PAST,weight:3,opacity:.9,lineJoin:'round',interactive:false}).addTo(overlays);
+    trail.slice(1).forEach(t=>L.circleMarker(P(t.x,t.y),{radius:2.5,color:PAST,fillColor:PAST,fillOpacity:.8,weight:1})
+      .bindTooltip(`${hhmm(t.time)} · ${Math.round(t.dbz)} dBZ`,{direction:'top',className:'tt'}).addTo(overlays));
+    const o=trail[0];
+    const om=L.circleMarker(P(o.x,o.y),{radius:6,color:PAST,fillColor:'#0b1220',fillOpacity:1,weight:2.5}); // el inicio siempre lleva etiqueta
+    placed.push(map.latLngToContainerPoint(om.getLatLng())); om.bindTooltip(`Inicio ${hhmm(o.time)}`,{permanent:true,direction:'left',className:'tt',offset:[-6,0]}).addTo(overlays);
+  }
+  // 3) Último fotograma del radar
+  tip(L.circleMarker(P(c.x,c.y),{radius:5,color:'#0b1220',fillColor:PAST,fillOpacity:1,weight:1.5}),`Radar ${hhmm(r.frameTime)}`,'left').addTo(overlays);
+  if(!moving){ // casi parada: se marca en amarillo en lugar de no dibujar nada
+    L.circle(P(c.x,c.y),{radius:8000,color:FUT,weight:2,dashArray:'6 6',fill:false,interactive:false})
+      .bindTooltip('Casi parada: seguirá por aquí',{permanent:true,direction:'bottom',className:'tt',offset:[0,6]}).addTo(overlays);
+    return; }
+  // 4) Futuro: marcas contadas desde ahora (el último fotograma ya tiene unos minutos)
+  const age=r.ageMin+(Date.now()-r.computedAt)/60e3, marks=[15,30,60], nowS=Date.now()/1000;
+  // Cono: zona donde cae la célula en aproximadamente la mitad de los casos medidos (se abre con el tiempo). Más allá de 1 h no se dibuja.
+  { const hv=Math.hypot(cv.dx,cv.dy), nx=-cv.dy/hv, ny=cv.dx/hv, ts=[0,15,30,45,60,75].map(m=>m?m+age:0), half=t=>CFG.coneK*cv.sig*t/10;
+    const edge=sgn=>ts.map(t=>P(c.x+cv.dx*t/10+sgn*nx*half(t), c.y+cv.dy*t/10+sgn*ny*half(t)));
+    L.polygon(edge(1).concat(edge(-1).reverse()),{stroke:false,fillColor:FUT,fillOpacity:.13,interactive:false}).addTo(overlays); }
+  L.polyline([P(c.x,c.y)].concat(marks.map(m=>at(m+age))),{color:FUT,weight:3,dashArray:'7 7',opacity:.95,lineJoin:'round',interactive:false}).addTo(overlays);
+  marks.forEach(m=>tip(L.circleMarker(at(m+age),{radius:4,color:FUT,fillColor:'#0b1220',fillOpacity:1,weight:2}),`+${m} min · ${hhmm(nowS+m*60)}`).addTo(overlays));
+  const arrow=L.divIcon({className:'bolt',iconSize:[18,18],iconAnchor:[9,9],
+    html:`<svg width="18" height="18" viewBox="0 0 18 18" style="transform:rotate(${cv.bearing}deg)"><path d="M9 1 L16 16 L9 12 L2 16 Z" fill="${FUT}" stroke="#0b1220" stroke-width="1"/></svg>`});
+  L.marker(at(72+age),{icon:arrow,interactive:false,keyboard:false}).addTo(overlays);
+}
+map.on('zoomend',()=>{ if(S.analysis && !FC.on){ const cur=S.playList[S.idx]; draw(S.analysis, cur?(cur.time-S.analysis.frameTime)/60:0); } });
+
+// ---------- Sparkline sobre la posición ----------
+function renderSpark(r){
+  const svg=$('spark'), vals=r.spark||[], n=vals.length;
+  if(r.noCov){ svg.innerHTML=''; $('sparkcap').textContent='Sin cobertura de radar aquí'; return; }
+  if(n<2){ svg.innerHTML=''; $('sparkcap').textContent='—'; return; }
+  const W2=130, H=44, x=i=>(i/(n-1))*W2, y=v=>H-2-Math.min(60,v)/60*(H-6);
+  const d='M'+vals.map((v,i)=>`${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(' L');
+  const last=vals[n-1], prev=vals[Math.max(0,n-3)], mx=Math.max(...vals);
+  const col=last>=CFG.thr.severe?'#ff5a3c':last>=CFG.thr.strong?'#ffb000':last>=CFG.thr.light?'#4fc3f7':'#8fa0bd';
+  svg.innerHTML=`<line x1="0" x2="${W2}" y1="${y(CFG.thr.light).toFixed(1)}" y2="${y(CFG.thr.light).toFixed(1)}" stroke="rgba(255,255,255,.14)" stroke-dasharray="2 3" vector-effect="non-scaling-stroke"/>`+
+    `<line x1="0" x2="${W2}" y1="${y(CFG.thr.strong).toFixed(1)}" y2="${y(CFG.thr.strong).toFixed(1)}" stroke="rgba(255,176,0,.35)" stroke-dasharray="2 3" vector-effect="non-scaling-stroke"/>`+
+    `<path d="${d} L${W2} ${H} L0 ${H} Z" fill="${col}" opacity=".18"/><path d="${d}" fill="none" stroke="${col}" stroke-width="1.8" vector-effect="non-scaling-stroke"/>`+
+    `<circle cx="${x(n-1).toFixed(1)}" cy="${y(last).toFixed(1)}" r="2.5" fill="${col}" vector-effect="non-scaling-stroke"/>`;
+  let txt;
+  if(mx<5) txt=`Nada sobre ti desde las ${hhmm(r.sparkTimes[0])}`;
+  else if(last<CFG.thr.light) txt=`Ahora seco · máximo 2 h: ${Math.round(mx)} dBZ`;
+  else { const lvl=last>=CFG.thr.severe?'muy fuerte':last>=CFG.thr.strong?'fuerte':'lluvia'; const tr=last-prev>5?'va a más':last-prev<-5?'va a menos':'estable'; txt=`Ahora ${lvl} (${Math.round(last)} dBZ), ${tr}`; }
+  $('sparkcap').textContent=txt;
+}
+
+// ---------- Viento en altura y probabilidad mezclada (radar + modelos) ----------
+// Medido con radar archivado (9 zonas, nov-2026): el viento medio de los modelos a 700 hPa da el rumbo de la lluvia con
+// unos 7° y 14 km/h de error; mezclar el abanico del radar con los modelos mejora la probabilidad a cualquier plazo.
+const MIX={
+  blocks:[[0,30],[30,60],[60,90],[90,120],[120,150],[150,180]],
+  wRadar:[0.75,0.75,0.75,0.75,0.6,0.6],  // peso del radar en cada tramo (el resto, modelos)
+  wWeak:0.5,                              // factor del peso si el rumbo es de reserva (viento) o no hay rumbo
+  mmMin:0.1,                              // un modelo "da lluvia" en el tramo con al menos esto en alguna hora que lo solape
+  cuts:[0.001,0.25,0.45,0.65,0.85],       // fracción de modelos con lluvia -> frecuencia real observada
+  calib:[0.05,0.15,0.44,0.59,0.62,0.84],
+  windMinPx:1.5, windSigPx:1.5, windSigRel:0.6, windDiffDeg:30,
+};
+const WMODELS=['ecmwf_ifs025','icon_eu','gfs_seamless','meteofrance_arome_france','ukmo_seamless']; // AROME HD no da niveles de presión
+// Open-Meteo corta de vez en cuando la conexión: tiempo máximo de 12 s y hasta tres intentos.
+async function omFetch(url){
+  for(let k=0;;k++){ const ac=new AbortController(), to=setTimeout(()=>ac.abort(),12e3);
+    try{ const r=await fetch(url,{signal:ac.signal}); if(!r.ok) throw new Error('Open-Meteo '+r.status); return await r.json(); }
+    catch(e){ if(k>=2) throw e; await new Promise(f=>setTimeout(f,1500)); } finally{ clearTimeout(to); } }
+}
+async function loadWind(force){
+  const key=`${S.pos.lat.toFixed(2)},${S.pos.lng.toFixed(2)}`;
+  if(!force && S.windKey===key && Date.now()-(S.windAt||0)<30*60e3) return;
+  try{
+    const h=(await omFetch(`https://api.open-meteo.com/v1/forecast?latitude=${S.pos.lat.toFixed(3)}&longitude=${S.pos.lng.toFixed(3)}&hourly=wind_speed_700hPa,wind_direction_700hPa&past_hours=2&forecast_hours=4&models=${WMODELS.join(',')}&timeformat=unixtime`)).hourly, e=[], s=[];
+    h.time.forEach((t,i)=>{ let se=0, ss=0, n=0;
+      for(const m of WMODELS){ const sp=(h['wind_speed_700hPa_'+m]||[])[i], d=(h['wind_direction_700hPa_'+m]||[])[i]; if(sp==null||d==null) continue; se-=sp*Math.sin(d*Math.PI/180); ss+=sp*Math.cos(d*Math.PI/180); n++; }
+      e.push(n?se/n:null); s.push(n?ss/n:null); });
+    const first=!S.wind || S.windKey!==key; S.wind={ t:h.time, e, s }; S.windKey=key; S.windAt=Date.now();
+    if(first && S.analysis) analyze(); // el primer análisis suele llegar antes que el viento
+  }catch(e){ console.error(e); }
+}
+// Viento (media de modelos) a la hora más cercana, como desplazamiento en px por 10 min. La dirección es de dónde viene.
+function windVec(tSec,g){
+  const w=S.wind; if(!w || S.windKey!==`${S.pos.lat.toFixed(2)},${S.pos.lng.toFixed(2)}`) return null; let k=-1;
+  for(let i=0;i<w.t.length;i++) if(w.e[i]!=null && (k<0 || Math.abs(w.t[i]-tSec)<Math.abs(w.t[k]-tSec))) k=i;
+  if(k<0 || Math.abs(w.t[k]-tSec)>5400) return null;
+  const dx=w.e[k]/6/g.kmPerPx, dy=w.s[k]/6/g.kmPerPx;
+  return { dx, dy, px:Math.hypot(dx,dy), kmh:Math.hypot(w.e[k],w.s[k]), bearing:(Math.atan2(dx,-dy)*180/Math.PI+360)%360 };
+}
+// Probabilidad de lluvia (≥20 dBZ a menos de 10 km) en cada tramo según el abanico del radar. ok=false: fuera de cobertura.
+function radarBlocks(res,disc){
+  if(res.noCov) return null;
+  const g=res.g, F=res.F, v=res.v, a0=Math.round(res.ageMin);
+  if(res.rainPx<CFG.minRainPx) return MIX.blocks.map(()=>({ p:0, ok:true }));
+  if(!v) return MIX.blocks.map(()=>({ p:res.now>=CFG.thr.light?1:0, ok:true, weak:true }));
+  const ms=fan(v), weak=res.vSrc==='viento';
+  return MIX.blocks.map(([a,b])=>{
+    if(Number.isNaN(maxIn(F,W,g.px-v.dx*(a0+a+1)/10,g.py-v.dy*(a0+a+1)/10,disc,F.cov))) return { p:0, ok:false };
+    let p=0; for(const m of ms) for(let t=a0+a+1;t<=a0+b;t++) if(maxIn(F,W,g.px-m.dx*t/10,g.py-m.dy*t/10,disc)>=CFG.thr.light){ p+=m.w; break; }
+    return { p, ok:true, weak }; });
+}
+// Lo mismo según los modelos: cuántos dan lluvia en alguna hora que solape el tramo, pasado a frecuencia real.
+function modelBlocks(t0){
+  const h=S.models; if(!h||!h.time||S.modelsOff==null) return null;
+  const ts=h.time.map(t=>Date.parse(t+':00Z')/1000-S.modelsOff);
+  return MIX.blocks.map(([a,b])=>{ const A=t0+a*60, B=t0+b*60; let n=0, si=0;
+    for(const [id] of MODELS){ const pr=h['precipitation_'+id]||[]; let mx=null;
+      for(let i=0;i<ts.length;i++) if(ts[i]-3600<B && ts[i]>A && pr[i]!=null) mx=Math.max(mx??0,pr[i]);
+      if(mx!=null){ n++; if(mx>=MIX.mmMin) si++; } }
+    if(!n) return null; const f=si/n; return { p:MIX.calib[MIX.cuts.filter(c=>f>=c).length], si, n }; });
+}
+function renderMix(){
+  const r=S.analysis, box=$('pbox'); if(!r){ box.hidden=true; return; }
+  const t0=r.computedAt/1000, R=r.blk, M=modelBlocks(t0); if(!R && !M){ box.hidden=true; return; }
+  let html='', best=0, bp=-1, maxSi=0, nM=0; const pct=p=>Math.round(p*100);
+  MIX.blocks.forEach(([a,b],i)=>{
+    const rb=R&&R[i].ok?R[i]:null, mb=M&&M[i]; if(mb){ maxSi=Math.max(maxSi,mb.si); nM=Math.max(nM,mb.n); }
+    const w = rb&&mb ? MIX.wRadar[i]*(rb.weak?MIX.wWeak:1) : rb?1:0, p = rb||mb ? w*(rb?rb.p:0)+(1-w)*(mb?mb.p:0) : null;
+    if(p!=null && p>bp){ bp=p; best=i; }
+    const col = p==null?'transparent':p>=CFG.probYes?'#8fdcff':p>=CFG.probMaybe?'#36a9e1':'#44536e';
+    const tip=`${hhmm(t0+a*60)}–${hhmm(t0+b*60)}: radar ${rb?pct(rb.p)+' %':'sin dato'} · modelos ${mb?`${mb.si} de ${mb.n} (${pct(mb.p)} %)`:'sin dato'}`;
+    html+=`<div title="${tip}"><b${p==null||p<CFG.probMaybe?' class="lo"':''}>${p==null?'—':pct(p)+' %'}</b><i><u style="height:${p==null?0:Math.max(4,pct(p))}%;background:${col}"></u></i><span>${hhmm(t0+a*60)}</span></div>`; });
+  $('pbars').innerHTML=html; box.hidden=false;
+  const [a,b]=MIX.blocks[best];
+  let t = bp<CFG.probMaybe ? `Lluvia poco probable en 3 h (máx ${pct(bp)} %)` : `${bp>=CFG.probYes?'Lluvia probable':'Puede llover'} entre las ${hhmm(t0+a*60)} y las ${hhmm(t0+b*60)} (${pct(bp)} %)`;
+  t += !M ? ' · solo radar' : !R ? ` · solo modelos: ${maxSi} de ${nM} dan lluvia` : ` · modelos: ${maxSi} de ${nM} dan lluvia`;
+  $('pcap').textContent=t;
+}
+
+// ---------- Próximas 12 h (Open-Meteo, gratis y sin clave) ----------
+async function loadOutlook(force){
+  const key=`${S.pos.lat.toFixed(2)},${S.pos.lng.toFixed(2)}`;
+  if(!force && S.outlookKey===key && S.outlookAt && Date.now()-S.outlookAt<30*60e3) return;
+  try{
+    const j=await omFetch(`https://api.open-meteo.com/v1/forecast?latitude=${S.pos.lat.toFixed(3)}&longitude=${S.pos.lng.toFixed(3)}&hourly=precipitation_probability,precipitation,cape,weather_code&forecast_hours=12&timezone=auto`);
+    S.outlook=j.hourly; S.outlookKey=key; S.outlookAt=Date.now(); renderOutlook();
+  }catch(e){ console.error(e); $('omtext').textContent='Previsión no disponible'; }
+}
+function renderOutlook(){
+  const h=S.outlook; if(!h||!h.time) return;
+  const n=h.time.length, w=130/n; let out='', storm=[], rain=[], maxP=0, maxC=0;
+  for(let i=0;i<n;i++){
+    const p=h.precipitation_probability[i]??0, c=h.cape[i]??0, code=h.weather_code[i]??0, mm=h.precipitation[i]??0;
+    maxP=Math.max(maxP,p); maxC=Math.max(maxC,c);
+    const isStorm=code>=95||(c>=800&&p>=30), isRain=!isStorm&&(p>=50||mm>=0.5);
+    if(isStorm) storm.push(i); else if(isRain) rain.push(i);
+    const col=isStorm?'#ff5a3c':isRain?'#4fc3f7':'#44536e', hh=Math.max(2,p/100*38);
+    out+=`<rect x="${(i*w+1).toFixed(1)}" y="${(44-hh).toFixed(1)}" width="${(w-2).toFixed(1)}" height="${hh.toFixed(1)}" rx="1" fill="${col}"/>`;
+    if(c>=800) out+=`<rect x="${(i*w+1).toFixed(1)}" y="0" width="${(w-2).toFixed(1)}" height="2.5" fill="#ffb000"/>`;
+  }
+  $('omsvg').innerHTML=out;
+  const hr=i=>h.time[i].slice(11,13)+' h', span=a=>a.length===1?hr(a[0]):`${hr(a[0])}–${hr(a[a.length-1])}`;
+  let t; if(storm.length) t=`Riesgo de tormenta ${span(storm)} · máx ${maxP} %, CAPE ${Math.round(maxC)}`;
+  else if(rain.length) t=`Lluvia probable ${span(rain)} · máx ${maxP} %`;
+  else t=`Sin lluvia prevista · máx ${maxP} %${maxC>=800?' · CAPE alto':''}`;
+  $('omtext').textContent=t; $('omtext').classList.toggle('risk',storm.length>0);
+}
+
+// ---------- Satélite Meteosat (EUMETSAT View, WMS gratuito) ----------
+const SAT_WMS='https://view.eumetsat.int/geoserver/wms';
+const sat={ on:false, img:null, rdt:null };
+function sunUp(lat,lng){ // elevación solar aproximada > -3° → de día
+  const n=Date.now()/864e5-10957.5, L=(280.46+0.9856474*n)%360, g=(357.528+0.9856003*n)*Math.PI/180;
+  const lam=(L+1.915*Math.sin(g)+0.02*Math.sin(2*g))*Math.PI/180, eps=23.439*Math.PI/180;
+  const dec=Math.asin(Math.sin(eps)*Math.sin(lam)), ra=Math.atan2(Math.cos(eps)*Math.sin(lam),Math.cos(lam));
+  const gmst=((18.697374558+24.06570982441908*n)%24+24)%24, ha=(gmst*15+lng)*Math.PI/180-ra, la=lat*Math.PI/180;
+  return Math.asin(Math.sin(la)*Math.sin(dec)+Math.cos(la)*Math.cos(dec)*Math.cos(ha))>-0.05;
+}
+function satLayerName(){ return sunUp(S.pos.lat,S.pos.lng)?'msg_fes:rgb_convection':'mtg_fd:ir105_hrfi'; }
+function satToggle(on){
+  sat.on=on; $('sat').classList.toggle('active',on); try{ localStorage.setItem('tormentas.sat',on?'1':'0'); }catch(e){}
+  if(on){
+    if(!sat.img){
+      sat.img=L.tileLayer.wms(SAT_WMS,{layers:satLayerName(),format:'image/png',transparent:true,version:'1.3.0',opacity:.55,zIndex:4,attribution:'satélite © EUMETSAT'});
+      sat.rdt=L.tileLayer.wms(SAT_WMS,{layers:'msg_fes:rdt',format:'image/png',transparent:true,version:'1.3.0',opacity:.9,zIndex:6});
+    } else sat.img.setParams({layers:satLayerName(),_t:Date.now()});
+    sat.img.addTo(map); sat.rdt.addTo(map);
+    toast(sunUp(S.pos.lat,S.pos.lng)?'Meteosat: RGB de convección (naranja = nubes de tormenta) y células en desarrollo (contornos rojos). Cada 15 min.':'Meteosat: infrarrojo nocturno (claro = topes fríos) y células en desarrollo (contornos rojos). Cada 15 min.',6000);
+  } else if(sat.img){ map.removeLayer(sat.img); map.removeLayer(sat.rdt); }
+}
+$('sat').onclick=()=>satToggle(!sat.on);
+setInterval(()=>{ if(sat.on){ sat.img.setParams({layers:satLayerName(),_t:Date.now()}); sat.rdt.setParams({_t:Date.now()}); } }, 10*60e3);
+try{ if(localStorage.getItem('tormentas.sat')==='1') satToggle(true); }catch(e){}
+
+// ---------- Compartir ----------
+$('share').onclick=async()=>{
+  const lines=[$('headline').textContent, $('sub').textContent];
+  if($('boltline').classList.contains('on')) lines.push('⚡ '+$('boltline').innerText.replace(/\s+/g,' ').trim());
+  if(!$('pbox').hidden) lines.push('Próximas 3 h: '+$('pcap').textContent);
+  if(S.outlook) lines.push('Próximas 12 h: '+$('omtext').textContent);
+  lines.push(location.href.split('#')[0]);
+  const text=lines.join('\n');
+  try{ if(navigator.share){ await navigator.share({title:'Tormentas · radar', text}); return; } }catch(e){ if(e&&e.name==='AbortError') return; }
+  try{ await navigator.clipboard.writeText(text); toast('Resumen copiado al portapapeles'); }catch(e){ toast('No se pudo compartir en este navegador'); }
+};
+
+// ---------- Previsión ICON-EU (DWD, WMS gratuito) ----------
+const DWD_WMS='https://maps.dwd.de/geoserver/dwd/wms';
+const DWD_WCS='https://maps.dwd.de/geoserver/dwd/wcs';
+// Rampa propia tipo Windy, continua y en escala logarítmica (mm/h → RGBA). La llovizna entra casi transparente.
+const RAMP=[[0.1,[150,200,255,0]],[0.2,[140,195,250,105]],[0.5,[90,160,240,160]],[1,[50,120,230,190]],[2,[30,170,140,205]],
+  [4,[110,200,60,215]],[7,[240,225,50,225]],[10,[255,160,30,232]],[20,[240,60,40,238]],[35,[200,30,140,244]],[60,[130,40,210,250]]];
+const LUT_N=512, LUT_A=Math.log10(0.1), LUT_B=Math.log10(80), LUT=new Uint8ClampedArray(LUT_N*4);
+for(let k=0;k<LUT_N;k++){ const v=10**(LUT_A+(LUT_B-LUT_A)*k/(LUT_N-1)); let i=0; while(i<RAMP.length-2 && v>RAMP[i+1][0]) i++;
+  const [v0,c0]=RAMP[i], [v1,c1]=RAMP[i+1], t=Math.max(0,Math.min(1,(Math.log10(v)-Math.log10(v0))/(Math.log10(v1)-Math.log10(v0))));
+  for(let q=0;q<4;q++) LUT[k*4+q]=c0[q]+(c1[q]-c0[q])*t; }
+function lutIdx(v){ return Math.max(0,Math.min(LUT_N-1,Math.round((Math.log10(v)-LUT_A)/(LUT_B-LUT_A)*(LUT_N-1)))); }
+function rampCss(v){ const k=lutIdx(v)*4; return `rgb(${LUT[k]},${LUT[k+1]},${LUT[k+2]})`; }
+(function legend(){ const bar=$('fcbar'); const stops=[]; for(let k=0;k<=20;k++){ const i=Math.round(k/20*(LUT_N-1))*4; stops.push(`rgba(${LUT[i]},${LUT[i+1]},${LUT[i+2]},${Math.max(.35,LUT[i+3]/255)}) ${k*5}%`); }
+  bar.style.background=`linear-gradient(90deg,${stops.join(',')})`;
+  for(const v of [0.1,0.5,1,2,5,10,20,50]){ const sp=document.createElement('span'); sp.textContent=String(v).replace('.',','); sp.style.left=((Math.log10(v)-LUT_A)/(LUT_B-LUT_A)*100)+'%'; bar.appendChild(sp); } })();
+
+FC.grids=new Map(); FC.req=0; FC.ov=null; FC.box=null; FC.cur=null;
+function fcRegion(){ const la=Math.round(S.pos.lat), lo=Math.round(S.pos.lng); return {la0:la-5, la1:la+5, lo0:lo-8, lo1:lo+8}; }
+async function fcLoad(timeIso, ref, R){
+  const key=`${ref}|${timeIso}|${R.la0},${R.lo0}`; if(FC.grids.has(key)) return FC.grids.get(key);
+  const q=new URLSearchParams({service:'WCS',version:'2.0.1',request:'GetCoverage',coverageId:'dwd__Icon-eu_reg00625_fd_sl_TOTPREC01H',format:'image/tiff'});
+  q.append('subset',`Lat(${R.la0},${R.la1})`); q.append('subset',`Long(${R.lo0},${R.lo1})`); q.append('subset',`time("${timeIso.replace('Z','.000Z')}")`);
+  if(ref) q.append('subset',`REFERENCE_TIME("${ref.replace('Z','.000Z')}")`);
+  for(let a=0;a<4;a++){ // algún servidor del DWD falla a ratos: reintentar
+    try{ const r=await fetch(`${DWD_WCS}?${q}&_a=${a}`); if(!(r.headers.get('content-type')||'').includes('tiff')){ await new Promise(z=>setTimeout(z,500*(a+1))); continue; }
+      const img=await (await GeoTIFF.fromArrayBuffer(await r.arrayBuffer())).getImage(), [v]=await img.readRasters(), bb=img.getBoundingBox();
+      const g={v, w:img.getWidth(), h:img.getHeight(), minX:bb[0], minY:bb[1], maxX:bb[2], maxY:bb[3]};
+      FC.grids.set(key,g); if(FC.grids.size>60) FC.grids.delete(FC.grids.keys().next().value); return g;
+    }catch(e){ await new Promise(z=>setTimeout(z,500*(a+1))); } }
+  throw new Error('El DWD no ha devuelto la previsión para esa hora');
+}
+function fcValue(g, lat, lon){ // valor bilineal en un punto (mm/h)
+  const gx=(lon-g.minX)/((g.maxX-g.minX)/g.w)-0.5, gy=(g.maxY-lat)/((g.maxY-g.minY)/g.h)-0.5;
+  if(gx<0||gy<0||gx>g.w-1||gy>g.h-1) return null;
+  const x0=Math.floor(gx), y0=Math.floor(gy), x1=Math.min(g.w-1,x0+1), y1=Math.min(g.h-1,y0+1), fx=gx-x0, fy=gy-y0, V=(x,y)=>Math.max(0,g.v[y*g.w+x]||0);
+  return V(x0,y0)*(1-fx)*(1-fy)+V(x1,y0)*fx*(1-fy)+V(x0,y1)*(1-fx)*fy+V(x1,y1)*fx*fy;
+}
+function fcRender(g){
+  const P=L.CRS.EPSG3857, p0=P.project(L.latLng(g.maxY,g.minX)), p1=P.project(L.latLng(g.minY,g.maxX));
+  const Wc=Math.min(1600,g.w*6), Hc=Math.round(Wc*(p0.y-p1.y)/(p1.x-p0.x)), c=document.createElement('canvas'); c.width=Wc; c.height=Hc;
+  const ctx=c.getContext('2d'), id=ctx.createImageData(Wc,Hc), d=id.data, dlon=(g.maxX-g.minX)/g.w, dlat=(g.maxY-g.minY)/g.h;
+  const GX=new Float32Array(Wc); for(let i=0;i<Wc;i++) GX[i]=((i+.5)/Wc*(g.maxX-g.minX))/dlon-0.5;
+  for(let j=0;j<Hc;j++){
+    const lat=P.unproject(L.point(0,p0.y-(j+.5)/Hc*(p0.y-p1.y))).lat, gy=Math.max(0,Math.min(g.h-1,(g.maxY-lat)/dlat-0.5)), y0=Math.floor(gy), y1=Math.min(g.h-1,y0+1), fy=gy-y0;
+    for(let i=0;i<Wc;i++){ const gx=Math.max(0,Math.min(g.w-1,GX[i])), x0=Math.floor(gx), x1=Math.min(g.w-1,x0+1), fx=gx-x0;
+      const a=g.v[y0*g.w+x0]||0, b=g.v[y0*g.w+x1]||0, cc=g.v[y1*g.w+x0]||0, dd=g.v[y1*g.w+x1]||0;
+      const v=a*(1-fx)*(1-fy)+b*fx*(1-fy)+cc*(1-fx)*fy+dd*fx*fy; if(!(v>=0.1)) continue;
+      const k=lutIdx(v)*4, o=(j*Wc+i)*4; d[o]=LUT[k]; d[o+1]=LUT[k+1]; d[o+2]=LUT[k+2]; d[o+3]=LUT[k+3]; } }
+  ctx.putImageData(id,0,0);
+  const bounds=L.latLngBounds([g.minY,g.minX],[g.maxY,g.maxX]), url=c.toDataURL('image/png');
+  if(FC.ov){ FC.ov.setUrl(url); FC.ov.setBounds(bounds); } else FC.ov=L.imageOverlay(url,bounds,{interactive:false,zIndex:7,attribution:'previsión ICON-EU © DWD'}).addTo(map);
+  if(FC.box) FC.box.setBounds(bounds); else FC.box=L.rectangle(bounds,{color:'#8fa0bd',weight:1,opacity:.35,dashArray:'4 6',fill:false,interactive:false}).addTo(map);
+  FC.cur=g;
+}
+async function fcUpdate(){
+  if(!FC.on) return; const my=++FC.req, t=fcIso(FC.h), R=fcRegion(); $('fctime').classList.add('loading');
+  try{ const g=await fcLoad(t,FC.ref,R); if(my!==FC.req||!FC.on) return; fcRender(g);
+    for(const k of [1,2,3]) if(FC.h+k<=48) fcLoad(fcIso(FC.h+k),FC.ref,R).catch(()=>{}); // precarga para la animación
+  }catch(e){ if(my===FC.req) toast(e.message); }
+  finally{ if(my===FC.req) $('fctime').classList.remove('loading'); }
+}
+map.on('click',e=>{ if(!FC.on||S.picking||!FC.cur) return; const v=fcValue(FC.cur,e.latlng.lat,e.latlng.lng);
+  if(v==null) return toast('Fuera de la zona de previsión'); const t=new Date(FC.base.getTime()+FC.h*3600e3);
+  toast(v<0.1?`Sin lluvia prevista aquí a las ${hhmm(t/1000)}`:`${v.toFixed(1).replace('.',',')} mm/h previstos aquí a las ${hhmm(t/1000)}`); });
+
+// El DWD no siempre sirve la última pasada por defecto (algún servidor se queda días atrás):
+// se busca la más reciente que responde con imagen y se pide de forma explícita.
+async function fcFindRef(){
+  const now=Date.now(), six=6*3600e3, base=Math.floor(now/six)*six;
+  for(let k=0;k<5;k++){ const ref=new Date(base-k*six).toISOString().replace('.000Z','Z');
+    for(let a=0;a<3;a++){ try{
+      const u=`${DWD_WMS}?service=WMS&version=1.3.0&request=GetMap&layers=dwd:Icon-eu_reg00625_fd_sl_TOTPREC01H&styles=&crs=EPSG:3857&bbox=250000,4700000,450000,4880000&width=8&height=8&format=image/png&transparent=true&time=${fcIso(6)}&DIM_REFERENCE_TIME=${ref}`;
+      // Una pasada inexistente y un servidor desfasado responden igual: se dan 3 intentos antes de pasar a la anterior.
+      const r=await fetch(u+'&_a='+a,{cache:'no-store'}); if((r.headers.get('content-type')||'').startsWith('image/')) return ref;
+    }catch(e){} } }
+  return null;
+}
+async function fcEnsureRef(){
+  if(FC.ref && Date.now()-FC.refAt<60*60e3) return false;
+  const ref=await fcFindRef(); FC.refAt=Date.now(); if(!ref || ref===FC.ref) return false;
+  FC.ref=ref; return true;
+}
+function fcBase(){ const d=new Date(); d.setUTCMinutes(0,0,0); return d; }
+function fcIso(h){ const d=new Date(FC.base.getTime()+h*3600e3); return d.toISOString().replace('.000Z','Z'); }
+function fcShow(h){
+  FC.h=Math.max(1,Math.min(48,h)); $('fcslider').value=FC.h;
+  const t=new Date(FC.base.getTime()+FC.h*3600e3);
+  $('fcrun').textContent=FC.ref?`pasada ${FC.ref.slice(8,10)}/${FC.ref.slice(5,7)} ${FC.ref.slice(11,13)} UTC`:'';
+  $('fctime').textContent=`+${FC.h} h · ${t.toLocaleString('es-ES',{weekday:'short',hour:'2-digit',minute:'2-digit'})}`;
+  fcUpdate();
+}
+function fcPlay(p){ FC.playing=p; $('fcplay').textContent=p?'⏸':'▶'; clearTimeout(FC.timer);
+  const step=()=>{ if(!FC.playing) return; fcShow(FC.h>=48?1:FC.h+1); FC.timer=setTimeout(step, FC.h>=48?1500:900); }; if(p) FC.timer=setTimeout(step,900); }
+function setMode(fc){
+  FC.on=fc; document.body.classList.toggle('fc',fc); $('mFc').classList.toggle('active',fc); $('mRadar').classList.toggle('active',!fc);
+  try{ localStorage.setItem('tormentas.mode',fc?'fc':'radar'); }catch(e){}
+  if(fc){
+    FC.base=fcBase();
+    if(FC.ov) FC.ov.addTo(map); if(FC.box) FC.box.addTo(map);
+    fcEnsureRef().then(()=>fcShow(FC.h)); setPlaying(false); S.playList.forEach(f=>S.layers.get(f.path)&&S.layers.get(f.path).setOpacity(0)); overlays.clearLayers();
+    toast('Previsión ICON-EU: lluvia en cada hora (mm/h). Toca el mapa para ver el valor en un punto.',5000);
+  } else {
+    fcPlay(false); FC.req++; if(FC.ov) map.removeLayer(FC.ov); if(FC.box) map.removeLayer(FC.box); showFrame(S.idx); setPlaying(true);
+  }
+  setTimeout(()=>{ if(typeof sheetApply==='function') sheetApply(); },50);
+}
+$('mRadar').onclick=()=>setMode(false); $('mFc').onclick=()=>setMode(true);
+$('fcslider').oninput=e=>{ fcPlay(false); fcShow(+e.target.value); };
+$('fcplay').onclick=()=>fcPlay(!FC.playing);
+setInterval(()=>{ if(FC.on) fcEnsureRef().then(ch=>{ if(ch) fcShow(FC.h); }); }, 15*60e3);
+try{ if(localStorage.getItem('tormentas.mode')==='fc') setTimeout(()=>setMode(true),0); }catch(e){}
+
+// ---------- Tabla de cinco modelos (Open-Meteo) ----------
+const MODELS=[ ['meteofrance_arome_france_hd','AROME'], ['icon_eu','ICON-EU'], ['ecmwf_ifs025','ECMWF'], ['gfs_seamless','GFS'], ['ukmo_seamless','UKMO'] ];
+async function loadModels(force){
+  const key=`${S.pos.lat.toFixed(2)},${S.pos.lng.toFixed(2)}`;
+  if(!force && S.modelsKey===key && Date.now()-(S.modelsAt||0)<30*60e3) return;
+  try{
+    const j=await omFetch(`https://api.open-meteo.com/v1/forecast?latitude=${S.pos.lat.toFixed(3)}&longitude=${S.pos.lng.toFixed(3)}&hourly=precipitation,weather_code,cape&forecast_hours=24&models=${MODELS.map(m=>m[0]).join(',')}&timezone=auto`);
+    S.models=j.hourly; S.modelsOff=j.utc_offset_seconds||0; S.modelsKey=key; S.modelsAt=Date.now(); renderModels(); renderMix();
+  }catch(e){ console.error(e); $('mcap').textContent='Modelos no disponibles ahora mismo'; }
+}
+// Misma escala que el mapa de previsión. Por debajo de 0,5 mm/h es llovizna: se dibuja como punto y no cuenta en el acuerdo.
+function mmColor(mm){ return mm==null||mm<0.5?'rgba(255,255,255,.06)':rampCss(mm); }
+function renderModels(){
+  const h=S.models; if(!h||!h.time) return;
+  const n=Math.min(24,h.time.length), nowH=new Date().getHours();
+  let html='<tr class="hours"><th></th>'+h.time.slice(0,n).map((t,i)=>`<td${i===0?' class="now"':''}>${i%3===0?t.slice(11,13):''}</td>`).join('')+'</tr>';
+  const wet=new Array(n).fill(0), storm=new Array(n).fill(0), avail=new Array(n).fill(0);
+  for(const [id,name] of MODELS){
+    const pr=h['precipitation_'+id]||[], wc=h['weather_code_'+id]||[], cp=h['cape_'+id]||[];
+    html+=`<tr><th>${name}</th>`;
+    for(let i=0;i<n;i++){ const mm=pr[i], code=wc[i], c=cp[i];
+      if(mm!=null){ avail[i]++; if(mm>=0.5) wet[i]++; }
+      const ts=(code!=null&&code>=95) || (code==null && c!=null && c>=800 && mm!=null && mm>=0.5); if(ts) storm[i]++;
+      const drz=mm!=null&&mm>=0.1&&mm<0.5;
+      html+=`<td style="background:${mmColor(mm)}" title="${name} ${h.time[i].slice(11,16)}: ${mm==null?'sin dato':mm.toFixed(1)+' mm'}${drz?' (llovizna, no cuenta)':''}${ts?' · tormenta':''}">${ts?'⚡':drz?'<i class="drz"></i>':''}</td>`; }
+    html+='</tr>';
+  }
+  html+='<tr class="agree"><th>Acuerdo</th>'+wet.slice(0,n).map((w,i)=>{ const f=avail[i]?w/avail[i]:0; const bg=f>=0.8?'#ff8100':f>=0.6?'#ffd200':f>=0.4?'#36a9e1':f>0?'#2b4a63':'rgba(255,255,255,.05)';
+    return `<td style="background:${bg};color:${f>=0.4?'#0b1220':'var(--muted)'}" title="${w} de ${avail[i]} modelos con ≥0,5 mm">${w||''}</td>`; }).join('')+'</tr>';
+  $('mtab').innerHTML=html;
+  // resumen
+  const hr=i=>h.time[i].slice(11,13)+' h', strong=[]; for(let i=0;i<n;i++) if(avail[i] && wet[i]/avail[i]>=0.6) strong.push(i);
+  const st=[]; for(let i=0;i<n;i++) if(storm[i]>=2) st.push(i);
+  const arome=h['precipitation_'+MODELS[0][0]]||[]; const aromeWet=arome.slice(0,n).findIndex(x=>x!=null&&x>=0.5);
+  let t;
+  if(st.length) t=`Tormenta según ${Math.max(...st.map(i=>storm[i]))} modelos entre las ${hr(st[0])} y las ${hr(st[st.length-1])}`;
+  else if(strong.length) t=`Lluvia con buen acuerdo (${wet[strong[0]]} de ${avail[strong[0]]}) desde las ${hr(strong[0])}`;
+  else if(wet.some(x=>x>0)){ const i=wet.findIndex(x=>x>0); t=`Solo ${Math.max(...wet)} de 5 modelos dan lluvia (primera a las ${hr(i)}): poco fiable`; }
+  else { let drz=-1, who=''; for(const [id,name] of MODELS){ const pr=h['precipitation_'+id]||[]; const i=pr.slice(0,n).findIndex(x=>x!=null&&x>=0.1); if(i>=0&&(drz<0||i<drz)){ drz=i; who=name; } }
+    t = drz>=0 ? `Sin lluvia apreciable en 24 h · ${who} da llovizna a las ${hr(drz)}` : 'Ningún modelo prevé lluvia en 24 h'; }
+  if(aromeWet>=0 && !st.length) t+=` · AROME, el mejor a corto plazo, la da a las ${hr(aromeWet)}`;
+  $('mcap').textContent=t; $('mcap').classList.toggle('risk', st.length>0 || strong.length>0);
+}
+
+// ---------- Hoja inferior arrastrable ----------
+const sheet=$('sheet'); let sheetCollapsed=false, sheetMax=0, drag=null;
+function sheetMeasure(){ const r=sheet.getBoundingClientRect(), v=$('sub').getBoundingClientRect(); sheetMax=Math.max(0, r.height-(v.bottom-r.top)-10); }
+function sheetApply(){ if(document.body.classList.contains('mesa')){ sheet.style.transform='translateY(0)'; return; } sheetMeasure(); sheet.style.transform=`translateY(${sheetCollapsed?sheetMax:0}px)`; }
+function setSheet(c){ sheetCollapsed=c; sheetApply(); try{ localStorage.setItem('tormentas.sheet',c?'1':'0'); }catch(e){} }
+function sheetDown(e){ if(document.body.classList.contains('mesa') || e.target.closest('button,input,a')) return;
+  sheetMeasure(); drag={ y0:e.clientY, t0:Date.now(), base:sheetCollapsed?sheetMax:0, moved:false }; sheet.classList.add('dragging');
+  try{ e.currentTarget.setPointerCapture(e.pointerId); }catch(err){} }
+function sheetMove(e){ if(!drag) return; const dy=e.clientY-drag.y0; if(Math.abs(dy)>4) drag.moved=true;
+  sheet.style.transform=`translateY(${Math.max(0,Math.min(sheetMax,drag.base+dy))}px)`; }
+function sheetUp(e){ if(!drag) return; sheet.classList.remove('dragging'); const dy=e.clientY-drag.y0, vel=dy/Math.max(1,Date.now()-drag.t0); let c;
+  if(!drag.moved) c=!sheetCollapsed; else if(Math.abs(vel)>0.4) c=vel>0; else c=(drag.base+dy)>sheetMax/2; drag=null; setSheet(c); }
+for(const el of [$('grab'), document.querySelector('.verdict')]){ el.addEventListener('pointerdown',sheetDown); el.addEventListener('pointermove',sheetMove); el.addEventListener('pointerup',sheetUp); el.addEventListener('pointercancel',sheetUp); }
+new ResizeObserver(()=>{ if(sheetCollapsed) sheetApply(); }).observe(sheet);
+window.addEventListener('resize',()=>sheetApply());
+try{ if(localStorage.getItem('tormentas.sheet')==='1') setSheet(true); }catch(e){}
+
+// ---------- Modo mesa ----------
+let wakeLock=null;
+async function wakeOn(){ try{ if('wakeLock' in navigator && !wakeLock){ wakeLock=await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release',()=>{ wakeLock=null; }); } }catch(e){} }
+function wakeOff(){ try{ wakeLock&&wakeLock.release(); }catch(e){} wakeLock=null; }
+function setMesa(on){
+  document.body.classList.toggle('mesa',on); $('mesa').classList.toggle('active',on);
+  if(on){ wakeOn(); if(location.hash!=='#mesa') history.replaceState(null,'','#mesa'); toast('Modo mesa: letras grandes y pantalla encendida. ✕ para salir.'); }
+  else { wakeOff(); if(location.hash==='#mesa') history.replaceState(null,'',location.pathname); }
+  setTimeout(()=>{ map.invalidateSize(); sheetApply(); },50);
+}
+$('mesa').onclick=()=>setMesa(!document.body.classList.contains('mesa'));
+$('mesaExit').onclick=()=>setMesa(false);
+if(location.hash==='#mesa') setMesa(true);
+
+// ---------- Rayos (Blitzortung, tiempo real) ----------
+// Flujo público de Blitzortung.org (uso personal, no comercial). Protocolo no oficial: si cambia, la capa se apaga sola.
+const bolts=L.layerGroup().addTo(map);
+const B={ list:[], ws:null, hosts:['ws1','ws7','ws8'], hi:0, retry:0, timer:null };
+function lzwDecode(b){ const e={}, d=b.split(''), c0=d[0]; let c=c0, f=c0, h=256, o=h, a; const g=[c0];
+  for(let i=1;i<d.length;i++){ const code=d[i].charCodeAt(0); a=h>code?d[i]:(e[code]?e[code]:f+c); g.push(a); c=a.charAt(0); e[o]=f+c; o++; f=a; } return g.join(''); }
+function kmBetween(lat1,lon1,lat2,lon2){ const R=6371, dLat=(lat2-lat1)*Math.PI/180, dLon=(lon2-lon1)*Math.PI/180;
+  const a=Math.sin(dLat/2)**2+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2; return 2*R*Math.asin(Math.sqrt(a)); }
+function boltIcon(ageMin){
+  const col = ageMin<5?'#fff9c4' : ageMin<15?'#ffe082' : '#b8a860';
+  const op  = Math.max(0.15, 1-ageMin/CFG.boltKeepMin);
+  return L.divIcon({ className:'bolt', iconSize:[12,12], iconAnchor:[6,6],
+    html:`<svg width="12" height="12" viewBox="0 0 12 12" style="opacity:${op.toFixed(2)}"><path d="M1.5 1.5L10.5 10.5M10.5 1.5L1.5 10.5" stroke="${col}" stroke-width="2.2" stroke-linecap="round"/></svg>` });
+}
+function boltConnect(){
+  if(B.ws && (B.ws.readyState===0 || B.ws.readyState===1)) return;
+  const host=B.hosts[B.hi++ % B.hosts.length];
+  let ws; try{ ws=new WebSocket(`wss://${host}.blitzortung.org:443/`); }catch(e){ return boltSchedule(); }
+  B.ws=ws;
+  ws.onopen=()=>{ B.retry=0; ws.send(JSON.stringify({a:111})); };
+  ws.onmessage=m=>{ let j; try{ j=JSON.parse(lzwDecode(m.data)); }catch(e){ return; }
+    if(typeof j.lat!=='number'||typeof j.lon!=='number') return;
+    const t=j.time>1e15 ? j.time/1e6 : j.time*1000; // ns → ms
+    const d=kmBetween(S.pos.lat,S.pos.lng,j.lat,j.lon); if(d>CFG.boltRangeKm) return;
+    const mk=L.marker([j.lat,j.lon],{icon:boltIcon(0),interactive:false,keyboard:false}).addTo(bolts);
+    B.list.push({t, lat:j.lat, lon:j.lon, d, mk}); if(B.list.length>1500){ const old=B.list.shift(); bolts.removeLayer(old.mk); }
+    boltRender(); };
+  ws.onclose=()=>{ B.ws=null; boltSchedule(); };
+  ws.onerror=()=>{ try{ws.close();}catch(e){} };
+}
+function boltSchedule(){ clearTimeout(B.timer); const wait=Math.min(60e3, 2000*2**Math.min(B.retry++,5)); B.timer=setTimeout(boltConnect, wait); }
+let boltRenderT=0;
+function boltRender(force){
+  const now=Date.now(); if(!force && now-boltRenderT<2000) return; boltRenderT=now;
+  const keepMs=CFG.boltKeepMin*60e3; let near=0, last=null;
+  B.list=B.list.filter(b=>{ const age=(now-b.t)/60e3; if(age>CFG.boltKeepMin){ bolts.removeLayer(b.mk); return false; }
+    b.mk.setIcon(boltIcon(age)); if(b.d<=CFG.boltNearKm && age<=15){ near++; if(!last||b.t>last) last=b.t; } return true; });
+  const cells=boltCells(); drawCells(cells);
+  const line=$('boltline'); const any=B.list.some(b=>b.d<=150);
+  const best=cells.find(c=>c.d<=250)||null;
+  line.classList.toggle('on', any||near>0||!!best);
+  $('boltN').textContent=near; $('boltWord').textContent=near===1?'rayo':'rayos'; $('boltKm').textContent=CFG.boltNearKm;
+  $('boltAge').textContent = last ? `último hace ${Math.max(0,Math.round((now-last)/60e3))} min` : (any ? `rayos a <150 km` : '');
+  let ct='';
+  if(best){ const tr=best.trend==='up'?'intensificándose':best.trend==='down'?'debilitándose':'estable';
+    if(best.approaching) ct=` · Célula eléctrica a ${Math.round(best.d)} km, se acerca a ${Math.round(best.v.speed)} km/h, ${tr} (${best.rate.toFixed(1)}/min) · llega en ~${fmtMin(best.eta)}`;
+    else if(best.v && best.v.speed>=5) ct=` · Célula eléctrica a ${Math.round(best.d)} km hacia el ${dirName(best.v.bearing)}, ${tr}: no viene hacia aquí`;
+    else ct=` · Célula eléctrica a ${Math.round(best.d)} km, ${tr} (${best.rate.toFixed(1)}/min), rumbo aún sin determinar`; }
+  $('boltCell').textContent=ct;
+  const dot=$('dot'); if(near>=3 || (best&&best.approaching&&best.eta<=30)){ dot.className='dot bad'; } 
+}
+const cellsLayer=L.layerGroup().addTo(map);
+function bearingDeg(a,b){ const f1=a.lat*Math.PI/180, f2=b.lat*Math.PI/180, dl=(b.lon-a.lon)*Math.PI/180;
+  return (Math.atan2(Math.sin(dl)*Math.cos(f2), Math.cos(f1)*Math.sin(f2)-Math.sin(f1)*Math.cos(f2)*Math.cos(dl))*180/Math.PI+360)%360; }
+function centroid(arr){ const n=arr.length; return { lat:arr.reduce((s,p)=>s+p.lat,0)/n, lon:arr.reduce((s,p)=>s+p.lon,0)/n, t:arr.reduce((s,p)=>s+p.t,0)/n }; }
+function boltCells(){
+  // Células eléctricas: agrupación de los rayos de los últimos 15 min (radio 20 km), ritmo, tendencia, rumbo y ETA.
+  const now=Date.now(), pts=B.list.filter(b=>now-b.t<=15*60e3), R=20, cl=[];
+  for(const p of pts){ let best=null, bd=R; for(const c of cl){ const d=kmBetween(c.lat,c.lon,p.lat,p.lon); if(d<bd){ bd=d; best=c; } }
+    if(best){ best.pts.push(p); const n=best.pts.length; best.lat+=(p.lat-best.lat)/n; best.lon+=(p.lon-best.lon)/n; } else cl.push({lat:p.lat,lon:p.lon,pts:[p]}); }
+  const merged=[]; for(const c of cl){ const m=merged.find(o=>kmBetween(o.lat,o.lon,c.lat,c.lon)<R); if(m){ m.pts.push(...c.pts); const ce=centroid(m.pts); m.lat=ce.lat; m.lon=ce.lon; } else merged.push(c); }
+  const cells=[];
+  for(const c of merged){
+    if(c.pts.length<8) continue;
+    const last5=c.pts.filter(p=>now-p.t<=5*60e3).length, prev5=c.pts.filter(p=>now-p.t>5*60e3&&now-p.t<=10*60e3).length;
+    const trend= last5>=prev5*1.3 && last5>=3 ? 'up' : last5<=prev5*0.7 ? 'down' : 'flat';
+    const old=c.pts.filter(p=>now-p.t>7.5*60e3), rec=c.pts.filter(p=>now-p.t<=7.5*60e3); let v=null;
+    if(old.length>=5 && rec.length>=5){ const a=centroid(old), b=centroid(rec), dtH=(b.t-a.t)/3600e3; if(dtH>0.03) v={ speed:kmBetween(a.lat,a.lon,b.lat,b.lon)/dtH, bearing:bearingDeg(a,b) }; }
+    const d=kmBetween(S.pos.lat,S.pos.lng,c.lat,c.lon), toUser=bearingDeg(c,{lat:S.pos.lat,lon:S.pos.lng});
+    let eta=null, approaching=false;
+    if(v && v.speed>=5 && v.speed<=150){ const rel=(((v.bearing-toUser)+540)%360-180)*Math.PI/180; const closest=Math.abs(d*Math.sin(rel)), along=d*Math.cos(rel);
+      if(along>0 && closest<=20){ approaching=true; eta=along/v.speed*60; } }
+    const spread=Math.max(5, 1.5*Math.sqrt(c.pts.reduce((s,p)=>s+kmBetween(c.lat,c.lon,p.lat,p.lon)**2,0)/c.pts.length));
+    cells.push({ lat:c.lat, lon:c.lon, n:c.pts.length, rate:last5/5, trend, v, d, eta, approaching, spread });
+  }
+  cells.sort((a,b)=>(a.eta??1e9)-(b.eta??1e9) || a.d-b.d);
+  return cells;
+}
+function drawCells(cells){
+  cellsLayer.clearLayers();
+  for(const c of cells){
+    const col=c.trend==='up'?'#ff5a3c':'#ffb000', arrow=c.trend==='up'?'↑':c.trend==='down'?'↓':'→';
+    L.circle([c.lat,c.lon],{radius:c.spread*1000,color:col,weight:2,dashArray:'4 4',fillColor:col,fillOpacity:.08,interactive:false})
+      .bindTooltip(`⚡ ${c.rate.toFixed(1)}/min ${arrow} · ${Math.round(c.d)} km`,{permanent:true,direction:'top',className:'tt'}).addTo(cellsLayer);
+    if(c.v && c.v.speed>=5){ const km=c.v.speed*0.5, br=c.v.bearing*Math.PI/180; // flecha de 30 min
+      const lat2=c.lat+km/111*Math.cos(br), lon2=c.lon+km/(111*Math.cos(c.lat*Math.PI/180))*Math.sin(br);
+      L.polyline([[c.lat,c.lon],[lat2,lon2]],{color:col,weight:3,opacity:.9,interactive:false}).addTo(cellsLayer); }
+  }
+}
+function boltRecenter(){ // al cambiar de posición, recalcular distancias y descartar los lejanos
+  B.list=B.list.filter(b=>{ b.d=kmBetween(S.pos.lat,S.pos.lng,b.lat,b.lon); if(b.d>CFG.boltRangeKm){ bolts.removeLayer(b.mk); return false; } return true; });
+  boltRender(true);
+}
+setInterval(()=>boltRender(true), 30e3);
+boltConnect();
+
+// ---------- Botones ----------
+$('gps').onclick=()=>{
+  if(!navigator.geolocation){ toast('Este navegador no da la posición'); return; }
+  $('gps').disabled=true;
+  navigator.geolocation.getCurrentPosition(p=>{ $('gps').disabled=false; setPos({lat:p.coords.latitude,lng:p.coords.longitude,name:'Mi posición'}); },
+    e=>{ $('gps').disabled=false;
+      if(e.code===1) toast('Ubicación denegada. En iPhone: Ajustes › Privacidad › Localización › Sitios web de Safari › "Preguntar" o "Al usar la app"; y Ajustes › Safari › Ubicación › "Preguntar". Mientras tanto usa "Fijar en el mapa".', 9000);
+      else toast('Posición no disponible ahora mismo. Usa "Fijar en el mapa".'); }, {enableHighAccuracy:false,timeout:10000,maximumAge:60000});
+};
+$('pick').onclick=()=>{ S.picking=!S.picking; $('pick').classList.toggle('active',S.picking); if(S.picking) toast('Toca el mapa donde quieras fijar la posición'); };
+$('reload').onclick=()=>refresh(true);
+let toastTimer; function toast(msg,ms){ const t=$('toast'); t.textContent=msg; t.hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.hidden=true,ms||3500); }
+
+// ---------- Ciclo ----------
+async function refresh(force){
+  try{
+    const before=S.lastGen; await fetchFrames();
+    if(force || S.lastGen!==before || !S.playList.length){ rebuildLayers(); if(S.playing){ clearTimeout(S.timer); tick(); } await analyze(); }
+    loadOutlook(false); loadModels(false); loadWind(false);
+  }catch(e){ console.error(e); $('headline').textContent='Sin conexión con el radar'; $('sub').textContent=e.message; }
+}
+setInterval(()=>$('clock').textContent=new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}),1000);
+setInterval(()=>{ if(S.analysis && !S.busy) render(S.analysis); }, 60e3); // cuenta atrás
+refresh(true);
+setInterval(()=>refresh(false), CFG.refreshMs);
+// ---------- Estación Mancor (casi tiempo real) ----------
+async function stnLoad(){
+  try{
+    let txt; try{ const r=await fetch('https://raw.githubusercontent.com/kktrui/tormentas/datos/mancor/STM10.csv?t='+Math.floor(Date.now()/60e3)); if(!r.ok) throw 0; txt=await r.text(); }
+    catch(e){ const r=await fetch('mancor/STM10.csv?'+Date.now()); if(!r.ok) return; txt=await r.text(); }
+    const L=txt.trim().split('\n'); const H=L[0].split(','); const rows=L.slice(1).map(l=>{const c=l.split(','),o={}; H.forEach((h,i)=>o[h]=c[i]); o.t=new Date(o.fecha_dato.replace(' ','T')); return o;});
+    const last=rows[rows.length-1]; if(!last) return;
+    const day=last.t.toDateString(), today=rows.filter(o=>o.t.toDateString()===day);
+    const rain=today.reduce((a,o)=>a+(+o.lluvia_10min_mm||0),0), tv=today.map(o=>+o.temp_aire_c);
+    const f=(v,d=1)=>(+v).toFixed(d).replace('.',','), ago=Math.round((Date.now()-last.t)/60e3);
+    const el=$('stn'); el.hidden=false; el.classList.toggle('late',ago>20&&ago<=60); el.classList.toggle('off',ago>60);
+    $('stnT').textContent=f(last.temp_aire_c)+' °C';
+    $('stnHead').textContent=`Mancor · ${ago<=20?'en directo':ago<=60?'con retraso':'sin datos'} · hace ${ago<120?ago+' min':Math.round(ago/60)+' h'}`; el.title=`Dato de las ${last.fecha_dato.slice(11)} · estación STM10 RiscBal-UIB`;
+    $('stnD').textContent=`${Math.round(last.humedad_aire_pct)} % · ${last.viento_dir} ${Math.round(last.viento_kmh)} km/h, racha ${Math.round(last.racha_kmh)} · lluvia hoy ${f(rain)} mm · hoy ${f(Math.min(...tv))}–${f(Math.max(...tv))} °C`;
+  }catch(e){}
+}
+stnLoad(); setInterval(stnLoad,2*60e3);
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden) stnLoad(); });
+
+// Autoactualización: si GitHub Pages sirve una versión nueva de esta página, recargar (evita copias en caché en el móvil).
+let pageTag=null;
+async function checkVersion(){ try{ const r=await fetch(location.pathname,{method:'HEAD',cache:'no-store'}); const t=r.headers.get('etag')||r.headers.get('last-modified'); if(!t) return;
+  if(pageTag===null){ pageTag=t; const lm=r.headers.get('last-modified'); if(lm) $('ver').textContent='v '+new Date(lm).toLocaleString('es-ES',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}); }
+  else if(t!==pageTag){ toast('Hay una versión nueva de la página, recargando…'); setTimeout(()=>location.reload(),1500); } }catch(e){} }
+checkVersion(); setInterval(checkVersion, 5*60e3);
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ checkVersion(); refresh(false); boltConnect(); boltRender(true); if(document.body.classList.contains('mesa')) wakeOn(); } });
+</script>
+</body>
+</html>

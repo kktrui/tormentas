@@ -5,189 +5,294 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#0b1220">
+<meta name="theme-color" content="#0b0c0e">
 <title>Tormentas Mallorca</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <style>
-/* Layout: full-screen map, slim top bar, bottom sheet with the verdict. Dark-first, single theme (radar reads on dark). */
+/* Dirección: Dark Sky (titular y gráfico de lo que va a pasar sobre ti) con maneras de Apple (mapa a pantalla
+   completa, hoja con física de muelle, materiales translúcidos, letra del sistema).
+   Interfaz monocroma: el color es del radar. El color de estado solo tiñe la cifra del titular, la previsión del
+   gráfico y el pulso de tu posición. Movimiento propio: el cabezal del gráfico avanza con la animación del radar. */
 :root{
-  --bg:#0b1220; --panel:rgba(13,20,35,.92); --fg:#e8eef8; --muted:#8fa0bd; --line:rgba(255,255,255,.1);
-  --accent:#ffb000; --ok:#4fd18b; --warn:#ffb000; --bad:#ff5a3c;
-  --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --bg:#0b0c0e; --sheet:rgba(20,21,24,.82); --chip:rgba(28,29,33,.8);
+  --fg:#f4f3f0; --fg2:#c6c6c2; --muted:#8d8f95; --faint:#5d5f66;
+  --line:rgba(255,255,255,.08); --line2:rgba(255,255,255,.14); --well:rgba(255,255,255,.05);
+  --ok:#62d49c; --warn:#f5b942; --bad:#ff5b4f; --state:var(--fg2);
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  --ease:cubic-bezier(.23,1,.32,1);
   color-scheme:dark;
 }
-*{box-sizing:border-box}
-html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:var(--font);font-size:15px;overflow:hidden}
-#map{position:fixed;inset:0;background:#0b1220}
-.leaflet-container{font-family:var(--font)}
-.leaflet-control-attribution{background:rgba(11,18,32,.7)!important;color:var(--muted)!important;font-size:10px}
-.leaflet-control-attribution a{color:#b9c7e0!important}
-header{position:fixed;top:0;left:0;right:0;z-index:1000;display:flex;align-items:center;gap:10px;
-  padding:calc(8px + env(safe-area-inset-top,0px)) max(14px,env(safe-area-inset-right,0px)) 8px max(14px,env(safe-area-inset-left,0px));
-  background:linear-gradient(var(--bg),rgba(11,18,32,.6) 70%,transparent);pointer-events:none}
-header h1{margin:0;font-size:15px;font-weight:600;letter-spacing:.2px}
-header .clock{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}
-#sheet{position:fixed;left:0;right:0;bottom:0;z-index:1000;background:var(--panel);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
-  border-top:1px solid var(--line);border-radius:18px 18px 0 0;
-  padding:12px max(16px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));
-  display:flex;flex-direction:column;gap:10px;transition:transform .25s ease;will-change:transform}
-#sheet.dragging{transition:none}
-.grab{display:flex;justify-content:center;padding:0 0 6px;margin:-4px 0 -6px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
-.grab span{width:40px;height:5px;border-radius:3px;background:rgba(255,255,255,.28)}
+body[data-state=ok]{--state:var(--ok)} body[data-state=warn]{--state:var(--warn)} body[data-state=bad]{--state:var(--bad)}
+[hidden]{display:none!important}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+::selection{background:rgba(244,243,240,.85);color:#0b0c0e}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:var(--font);font-size:15px;overflow:hidden;-webkit-font-smoothing:antialiased;caret-color:var(--fg)}
+#map{position:fixed;inset:0;background:var(--bg)}
+.leaflet-container{font-family:var(--font);background:var(--bg)}
+.leaflet-tile-pane .leaflet-layer{transition:opacity .5s var(--ease)}   /* fundido entre fotogramas del radar */
+.leaflet-control-attribution{background:transparent!important;color:var(--faint)!important;font-size:9.5px;padding:0 6px!important}
+.leaflet-control-attribution a{color:var(--muted)!important}
+.leaflet-control-zoom{border:0!important;box-shadow:none!important;margin:0 0 16px 16px!important;border-radius:14px;overflow:hidden}
+.leaflet-control-zoom a{background:var(--chip)!important;color:var(--fg)!important;border:0!important;border-bottom:1px solid var(--line)!important;width:40px!important;height:40px!important;line-height:40px!important;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
+@media (pointer:coarse){.leaflet-control-zoom{display:none}}
+button{font:inherit;color:var(--fg);cursor:pointer}
+button:focus-visible,a:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+
+/* Barra superior */
+header{position:fixed;top:0;left:0;right:0;z-index:1000;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;
+  padding:calc(10px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 16px max(16px,env(safe-area-inset-left,0px));
+  background:linear-gradient(rgba(11,12,14,.9),rgba(11,12,14,.5) 60%,transparent);pointer-events:none}
+.brand{font-size:17px;font-weight:700;letter-spacing:-.02em;white-space:nowrap}
+.clock{justify-self:end;font-variant-numeric:tabular-nums;color:var(--fg2);font-size:15px;font-weight:500}
+.seg{pointer-events:auto;position:relative;display:grid;grid-template-columns:1fr 1fr;padding:2px;border-radius:10px;background:rgba(118,118,128,.24)}
+.seg::before{content:'';position:absolute;top:2px;bottom:2px;left:2px;width:calc(50% - 2px);border-radius:8px;background:#636366;box-shadow:0 3px 8px rgba(0,0,0,.25);transition:transform .35s var(--ease)}
+body.fc .seg::before{transform:translateX(100%)}
+.seg button{position:relative;z-index:1;background:none;border:0;padding:5px 16px;font-size:13px;font-weight:600;color:var(--fg2);transition:color .25s}
+.seg button.active{color:var(--fg)}
+
+/* Controles del mapa: una cápsula como en Mapas */
+.rail{position:fixed;z-index:1000;top:calc(60px + env(safe-area-inset-top,0px));right:max(12px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;
+  border-radius:14px;overflow:hidden;background:var(--chip);box-shadow:0 8px 24px rgba(0,0,0,.3);backdrop-filter:blur(20px) saturate(1.4);-webkit-backdrop-filter:blur(20px) saturate(1.4)}
+.rail button{width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;background:none;color:var(--fg);transition:background .1s}
+.rail button+button{border-top:1px solid var(--line)}
+.rail button:active{background:rgba(255,255,255,.1)}
+.rail button.active{color:#64aaff}
+.rail button:disabled{opacity:.4}
+.rail svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+
+/* Hoja inferior: la mueve un muelle en JavaScript (se puede agarrar en pleno movimiento) */
+#sheet{position:fixed;left:0;right:0;bottom:0;z-index:1000;background:var(--sheet);
+  backdrop-filter:blur(30px) saturate(1.6);-webkit-backdrop-filter:blur(30px) saturate(1.6);
+  border-radius:26px 26px 0 0;box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 -18px 50px rgba(0,0,0,.35);
+  padding:6px max(20px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(20px,env(safe-area-inset-left,0px));
+  display:flex;flex-direction:column;gap:14px;max-height:66vh;will-change:transform;animation:appear .5s var(--ease) backwards}
+@keyframes appear{from{opacity:0}}
+#sheet>*{flex-shrink:0}
+.grab{display:flex;justify-content:center;padding:2px 0 6px;margin-bottom:-12px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.grab span{width:36px;height:5px;border-radius:3px;background:rgba(255,255,255,.25)}
 body.mesa .grab{display:none}
-.verdict{display:flex;align-items:flex-start;gap:12px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
-.dot{flex:none;width:12px;height:12px;border-radius:50%;margin-top:7px;background:var(--muted)}
-.dot.ok{background:var(--ok)} .dot.warn{background:var(--warn)} .dot.bad{background:var(--bad);box-shadow:0 0 0 4px rgba(255,90,60,.25)}
-.verdict h2{margin:0;font-size:20px;line-height:1.2;font-weight:650;text-wrap:balance}
-.verdict p{margin:4px 0 0;color:var(--muted);font-size:13.5px;line-height:1.35}
-.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
-.cell{border:1px solid var(--line);border-radius:10px;padding:7px 8px;min-width:0}
-.cell small{display:block;color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em}
-.cell b{display:block;font-size:17px;font-variant-numeric:tabular-nums;margin-top:2px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.row{display:flex;align-items:center;gap:8px}
-.row input[type=range]{flex:1;min-width:0;accent-color:var(--accent)}
-.row .t{font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px;min-width:5.2em;text-align:right}
-.btns{display:flex;gap:8px;flex-wrap:wrap}
-button{font:inherit;font-size:13.5px;color:var(--fg);background:rgba(255,255,255,.07);border:1px solid var(--line);border-radius:10px;padding:8px 11px;cursor:pointer;flex:1;min-width:0;white-space:nowrap}
-button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-button.active{background:rgba(255,176,0,.18);border-color:var(--accent)}
-button.icon{flex:0 0 auto;padding:8px 12px}
-.btns button{flex:1 1 30%}
-.charts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.modes{display:flex;gap:6px}
-.modes button{flex:1;padding:6px 10px;font-size:13px}
+.verdict{touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;padding-top:6px}
+.dot{display:none}
+.verdict h2{margin:0;font-size:28px;line-height:1.1;font-weight:700;letter-spacing:-.028em;text-wrap:balance}
+.verdict h2 .num{color:var(--state);transition:color .5s}
+.verdict h2.swap{animation:swap .45s var(--ease)}
+@keyframes swap{from{opacity:0;transform:translateY(6px)}}
+.verdict p{margin:8px 0 0;color:var(--fg2);font-size:15px;line-height:1.4;letter-spacing:-.005em;text-wrap:pretty}
+
+#boltline{display:none;align-items:flex-start;gap:10px;font-size:14px;line-height:1.38;padding:10px 12px;border-radius:14px;background:rgba(255,214,90,.08);color:#ffe7a8}
+#boltline.on{display:flex}
+#boltline svg{flex:none;width:16px;height:16px;margin-top:1px;fill:#ffd65a}
+#boltline b{font-variant-numeric:tabular-nums}
+#boltline small{color:rgba(255,231,168,.6);margin-left:auto;white-space:nowrap;padding-left:8px;font-size:12.5px}
+#boltline.flash{animation:bl .7s ease-out}
+@keyframes bl{0%{background:rgba(255,236,160,.36)}}
+
+.scroll{display:flex;flex-direction:column;gap:18px;overflow-y:auto;overscroll-behavior:contain;min-height:0;flex-shrink:1;
+  margin:0 -20px;padding:4px 20px 2px;scrollbar-width:none;
+  -webkit-mask-image:linear-gradient(transparent,#000 10px);mask-image:linear-gradient(transparent,#000 10px)}
+.scroll::-webkit-scrollbar{display:none}
+.scroll>*{flex-shrink:0}
+.sec{border-top:1px solid var(--line);padding-top:16px}
+.lbl,.chart small,.pbox small,.models small{display:block;color:var(--muted);font-size:13px;font-weight:500;letter-spacing:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cap,.mcap{font-size:13px;color:var(--fg2);margin-top:8px;line-height:1.38}
+.cap.risk,.mcap.risk{color:var(--warn)}
+
+/* Sobre tu posición: de hace 1 h a dentro de 2 h */
+.hour .top{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.hour .top span{font-size:12.5px;color:var(--faint);font-variant-numeric:tabular-nums;white-space:nowrap}
+.plot{position:relative;height:120px;margin-top:18px}
+.plot svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.plot .gl{stroke:rgba(255,255,255,.08);stroke-dasharray:2 4;vector-effect:non-scaling-stroke}
+.plot .base{stroke:rgba(255,255,255,.18);vector-effect:non-scaling-stroke}
+.plot .pa{fill:rgba(255,255,255,.12)}
+.plot .pl{fill:none;stroke:rgba(255,255,255,.55);stroke-width:1.5;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.plot .fa{fill:url(#gfut)}
+.plot .fl{fill:none;stroke:var(--state);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.plot .fz{fill:none;stroke:rgba(255,255,255,.3);stroke-width:1.5;stroke-dasharray:3 4;vector-effect:non-scaling-stroke}
+.plot.maybe .fl{stroke-dasharray:5 4}.plot.maybe .fa{opacity:.5}
+.plot .nowl{stroke:rgba(255,255,255,.4);vector-effect:non-scaling-stroke}
+.plot .yl{position:absolute;left:0;font-size:10.5px;color:var(--faint);transform:translateY(-125%);pointer-events:none}
+.plot .mk{position:absolute;top:0;bottom:0;border-left:1px dashed var(--state);pointer-events:none;font-style:normal}
+.plot .mk span{position:absolute;top:-17px;left:0;transform:translateX(-50%);font-size:11px;font-weight:600;color:var(--state);white-space:nowrap}
+.plot .msg{position:absolute;top:0;bottom:0;display:grid;place-items:center;text-align:center;font-size:13px;color:var(--muted);padding:0 8px}
+.ph{position:absolute;top:-4px;bottom:0;width:0;border-left:1.5px solid var(--fg);transition:left .6s var(--ease),opacity .3s;pointer-events:none}
+.ph::before{content:'';position:absolute;top:-3px;left:-4.75px;width:8px;height:8px;border-radius:50%;background:var(--fg)}
+.ph.jump{transition:opacity .3s}
+.ticks{position:relative;height:16px;margin-top:7px;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.ticks span:first-child{transform:none}.ticks span:last-child{transform:translateX(-100%)}
+.ticks .now{color:var(--fg);font-weight:600}
+.facts{margin:10px 0 0;font-size:13px;color:var(--muted);line-height:1.5}
+.facts b{color:var(--fg);font-weight:600;font-variant-numeric:tabular-nums;margin-left:3px}
+.facts i{display:inline-block;width:3px;height:3px;border-radius:50%;background:var(--faint);vertical-align:middle;margin:0 9px}
+
+/* Línea de tiempo del radar */
+.row{display:flex;align-items:center;gap:12px}
+.play{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;padding:0;border:0;background:rgba(255,255,255,.12);color:var(--fg);transition:transform .1s ease-out,background .1s}
+.play:active{transform:scale(.92);background:rgba(255,255,255,.2)}
+.play svg{width:13px;height:13px;fill:currentColor}
+.play .ip{display:block}.play .ipa{display:none}.play.playing .ip{display:none}.play.playing .ipa{display:block}
+input[type=range]{-webkit-appearance:none;appearance:none;flex:1;min-width:0;height:28px;background:transparent;margin:0;--p:100%}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(90deg,var(--fg2) var(--p),rgba(255,255,255,.14) var(--p))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:#fff;margin-top:-9px;box-shadow:0 2px 6px rgba(0,0,0,.35);transition:transform .1s ease-out}
+input[type=range]:active::-webkit-slider-thumb{transform:scale(1.12)}
+input[type=range]::-moz-range-track{height:4px;border-radius:4px;background:rgba(255,255,255,.14)}
+input[type=range]::-moz-range-progress{height:4px;border-radius:4px;background:var(--fg2)}
+input[type=range]::-moz-range-thumb{width:22px;height:22px;border:0;border-radius:50%;background:#fff}
+input[type=range]:focus-visible{outline:none}
+input[type=range]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px rgba(255,255,255,.35)}
+.row .t{font-variant-numeric:tabular-nums;color:var(--fg2);font-size:13.5px;font-weight:500;min-width:4.2em;text-align:right;white-space:nowrap}
 #fcrow,#modelsBox,#fclegend{display:none}
-body.fc #fclegend{display:flex}
-#fclegend{align-items:flex-start}
-#fcrow .t{min-width:8.5em}
-body.fc .legend:not(#fclegend)>i,body.fc .legend:not(#fclegend)>span:not(#ver){display:none}
-body.fc .legend:not(#fclegend){justify-content:flex-end}
-.fcbar{position:relative;flex:1;height:8px;border-radius:4px;margin:3px 10px 14px 6px}
-.fcbar span{position:absolute;top:11px;transform:translateX(-50%);font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
-body.fc #fcrow{display:flex}
+body.fc #fcrow,body.fc #fclegend{display:flex}
 body.fc #modelsBox{display:block}
-body.fc #radrow,body.fc .charts,body.fc .grid{display:none}
-.models{border:1px solid var(--line);border-radius:10px;padding:6px 8px;overflow-x:auto}
-.models small{display:block;color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px}
-.mtab{border-collapse:separate;border-spacing:1px;font-size:11px;font-variant-numeric:tabular-nums;width:100%}
-.mtab th{font-weight:500;color:var(--muted);text-align:left;white-space:nowrap;padding-right:4px;font-size:10.5px}
-.mtab td{width:auto;min-width:8px;height:16px;border-radius:2px;text-align:center;font-size:9px;line-height:16px;color:#0b1220}
-.mtab tr.hours td{background:none;color:var(--muted);font-size:9px}
-.mtab tr.agree th{color:var(--fg)}
-.mtab td.now{outline:1px solid var(--accent)}
-.mcap{font-size:12px;margin-top:4px;color:var(--fg)}
-.mtab td i.drz{display:inline-block;width:4px;height:4px;border-radius:50%;background:rgb(140,195,250);vertical-align:middle}
-#fctime.loading::after{content:' ⋯';color:var(--accent)}
-.mkey{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:10.5px;color:var(--muted);margin-top:4px;align-items:center}
-.mkey b{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px;margin-right:3px}
-.mcap.risk{color:var(--warn)}
-.chart{border:1px solid var(--line);border-radius:10px;padding:6px 8px;min-width:0}
-/* Estación Mancor (STM10 RiscBal-UIB) en casi tiempo real; datos de la rama `datos`, que sube la Pi */
-.stn{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:7px 8px;color:inherit;text-decoration:none;min-width:0}
-.stn small{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.stn .lv{flex:none;width:7px;height:7px;border-radius:50%;background:var(--ok);animation:stnp 2s infinite}
-.stn.late .lv{background:var(--warn);animation:none}.stn.off .lv{background:var(--bad);animation:none}
-@keyframes stnp{0%{box-shadow:0 0 0 0 rgba(79,209,139,.55)}70%{box-shadow:0 0 0 6px rgba(79,209,139,0)}100%{box-shadow:0 0 0 0 rgba(79,209,139,0)}}
-.stn b{display:block;font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
-.stn .si{flex:1;min-width:0}.stn .sd{font-size:12px;color:var(--fg);line-height:1.3;margin-top:2px;font-variant-numeric:tabular-nums}
-.stn .chev{flex:none;color:var(--muted);font-size:20px}
-body.mesa .stn b{font-size:34px}body.mesa .stn .sd{font-size:15px}
-.chart small{display:block;color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.chart svg{display:block;width:100%;height:44px;margin-top:4px}
-.chart .cap{font-size:12px;color:var(--fg);margin-top:3px;line-height:1.25}
-.chart .cap.risk{color:var(--warn)}
-.pbox{border:1px solid var(--line);border-radius:10px;padding:6px 8px}
-.pbox small{display:block;color:var(--muted);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pbars{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px;margin-top:4px}
-.pbars div{text-align:center;min-width:0}
-.pbars b{display:block;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+body.fc #radrow,body.fc .hour,body.fc .charts,body.fc .pbox,body.fc #radlegend .rl{display:none}
+#fclegend{align-items:flex-start;gap:8px;color:var(--muted);font-size:11px}
+#fcrow .t{min-width:8.5em}
+#fctime.loading::after{content:' ⋯'}
+.fcbar{position:relative;flex:1;height:5px;border-radius:5px;margin:4px 10px 16px 4px}
+.fcbar span{position:absolute;top:10px;transform:translateX(-50%);font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
+
+.pbars{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-top:12px}
+.pbars div{min-width:0}
+.pbars b{display:block;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
 .pbars b.lo{color:var(--muted);font-weight:500}
-.pbars i{display:block;height:24px;position:relative;border-bottom:1px solid var(--line)}
-.pbars i u{position:absolute;left:2px;right:2px;bottom:0;border-radius:4px 4px 0 0;min-height:2px}
-.pbars span{display:block;font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums;margin-top:2px}
-.pbox .cap{font-size:12px;color:var(--fg);margin-top:3px;line-height:1.25}
-body.fc .pbox{display:none}
-#mesaExit{display:none;position:fixed;top:calc(10px + env(safe-area-inset-top,0px));right:calc(12px + env(safe-area-inset-right,0px));z-index:1100;flex:none}
+.pbars i{display:block;height:36px;position:relative;margin-top:6px;border-radius:7px;background:var(--well);overflow:hidden}
+.pbars i u{position:absolute;left:0;right:0;bottom:0;min-height:2px;text-decoration:none;transition:height .6s var(--ease)}
+.pbars span{display:block;font-size:11.5px;color:var(--muted);margin-top:5px;font-variant-numeric:tabular-nums}
+.charts{display:block}
+.chart svg{display:block;width:100%;height:44px;margin-top:10px}
+
+/* Estación Mancor (STM10 RiscBal-UIB) en casi tiempo real; datos de la rama `datos`, que sube la Pi */
+.stn{display:flex;align-items:center;gap:14px;padding:12px 14px;border-radius:18px;background:var(--well);color:inherit;text-decoration:none;min-width:0;transition:transform .1s ease-out,background .1s}
+.stn:active{transform:scale(.98);background:rgba(255,255,255,.08)}
+.stn small{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stn .lv{flex:none;width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.stn.late .lv{background:var(--warn)}.stn.off .lv{background:var(--bad)}
+.stn b{display:block;font-size:34px;font-weight:300;letter-spacing:-.04em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stn .si{flex:1;min-width:0}.stn .sd{font-size:13px;color:var(--fg2);line-height:1.35;margin-top:3px;font-variant-numeric:tabular-nums}
+.stn .chev{flex:none;width:16px;height:16px;fill:none;stroke:var(--faint);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+.models{overflow-x:auto}
+.mtab{border-collapse:separate;border-spacing:2px;font-size:11px;font-variant-numeric:tabular-nums;width:100%;margin-top:8px}
+.mtab th{font-weight:500;color:var(--muted);text-align:left;white-space:nowrap;padding-right:6px;font-size:11.5px}
+.mtab td{width:auto;min-width:8px;height:17px;border-radius:3px;text-align:center;font-size:9px;line-height:17px;color:#0b0c0e}
+.mtab tr.hours td{background:none;color:var(--muted);font-size:10px}
+.mtab tr.agree th{color:var(--fg)}
+.mtab td.now{box-shadow:inset 0 0 0 1px var(--fg)}
+.mtab td i.drz{display:inline-block;width:4px;height:4px;border-radius:50%;background:rgb(140,195,250);vertical-align:middle}
+.mkey{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--muted);margin-top:6px;align-items:center}
+.mkey b{display:inline-block;width:9px;height:9px;border-radius:2px;vertical-align:-1px;margin-right:4px}
+
+.acts{display:flex;gap:8px}
+.acts button{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;border:0;border-radius:12px;padding:11px 8px;background:var(--well);font-size:14px;font-weight:500;color:var(--fg);transition:transform .1s ease-out,background .1s}
+.acts button:active{transform:scale(.97);background:rgba(255,255,255,.1)}
+.acts button.active{background:var(--fg);color:var(--bg)}
+.acts svg{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.legend{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:11.5px}
+.legend .ramp{flex:0 1 150px;height:4px;border-radius:4px;background:linear-gradient(90deg,#88ddee,#0b6f99 20%,#ffee00 38%,#ff8100 54%,#ff4400 68%,#7a0000 86%,#ff6cff)}
+#ver{margin-left:auto;opacity:.7}
+
+#mesaExit{display:none;position:fixed;top:calc(12px + env(safe-area-inset-top,0px));right:calc(12px + env(safe-area-inset-right,0px));z-index:1100;
+  border:0;border-radius:999px;padding:9px 16px;font-size:14px;font-weight:600;background:var(--chip);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
 body.mesa #mesaExit{display:block}
-body.mesa .btns,body.mesa .row,body.mesa .legend,body.mesa .leaflet-control-zoom,body.mesa header{display:none}
-body.mesa .verdict h2{font-size:34px}
-body.mesa .verdict p{font-size:17px}
-body.mesa .cell b{font-size:30px}
-body.mesa .cell small{font-size:13px}
+body.mesa .rail,body.mesa .acts,body.mesa .row,body.mesa .legend,body.mesa .leaflet-control-zoom,body.mesa header{display:none}
+body.mesa #sheet{max-height:none;gap:18px}
+body.mesa .verdict h2{font-size:42px}
+body.mesa .verdict p{font-size:19px}
+body.mesa .plot{height:180px}
+body.mesa .ticks,body.mesa .facts{font-size:15px}
 body.mesa #boltline{font-size:18px}
-body.mesa .chart svg{height:72px}
-body.mesa .chart .cap{font-size:15px}
-body.mesa .chart small{font-size:12px}
-body.mesa #sheet{gap:14px}
-@media (min-width:720px){body.mesa #sheet{width:600px}}
-#toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(52px + env(safe-area-inset-top,0px));z-index:1200;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px;max-width:92vw;transition:opacity .3s}
-#toast[hidden]{display:none}
-.legend{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:11px}
-.legend i{display:inline-block;width:28px;height:8px;border-radius:2px}
-.leaflet-tooltip.tt{background:var(--panel);color:var(--fg);border:1px solid var(--line);font-size:11px;padding:2px 6px}
+body.mesa .stn b{font-size:46px}body.mesa .stn .sd{font-size:16px}
+@media (min-width:720px){body.mesa #sheet{width:640px}}
+
+#toast{position:fixed;left:50%;top:calc(62px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:1200;
+  background:rgba(44,45,50,.92);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);color:var(--fg);border-radius:14px;padding:10px 14px;font-size:14px;line-height:1.35;
+  width:max-content;max-width:min(88vw,440px);box-shadow:0 12px 34px rgba(0,0,0,.4);animation:toast .35s var(--ease)}
+@keyframes toast{from{opacity:0;transform:translate(-50%,-8px)}}
+
+.leaflet-tooltip.tt{background:rgba(20,21,24,.9);color:var(--fg);border:0;border-radius:7px;font-size:11px;font-weight:500;padding:3px 7px;box-shadow:0 4px 14px rgba(0,0,0,.35)}
 .leaflet-tooltip.tt::before{display:none}
 .bolt{background:transparent;border:0;pointer-events:none}
 .bolt svg{display:block;filter:drop-shadow(0 0 2px rgba(0,0,0,.9))}
-#boltline{display:none;align-items:center;gap:8px;font-size:13.5px;color:var(--fg);padding:6px 10px;border:1px solid rgba(255,241,118,.35);border-radius:10px;background:rgba(255,241,118,.07)}
-#boltline.on{display:flex}
-#boltline b{font-variant-numeric:tabular-nums}
-#boltline small{color:var(--muted);margin-left:auto;white-space:nowrap}
+/* Tu posición: punto blanco con un pulso; el pulso toma el color del estado */
 .leaflet-marker-icon.home{background:transparent;border:0}
-.home svg{filter:drop-shadow(0 1px 2px rgba(0,0,0,.7))}
-@media (prefers-reduced-motion:reduce){#toast{transition:none}}
-@media (min-width:720px){#sheet{left:auto;right:16px;bottom:16px;width:400px;border-radius:16px;border:1px solid var(--line)}}
+.home .pin,.home .ring{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%}
+.home .pin{background:#fff;box-shadow:0 0 0 3px rgba(11,12,14,.9),0 2px 8px rgba(0,0,0,.6)}
+.home .ring{border:1.5px solid #fff;opacity:0;animation:sonar 3s var(--ease) infinite}
+.home .ring+.ring{display:none}
+body[data-state=warn] .home .ring{border-color:var(--warn)}
+body[data-state=bad] .home .ring{border-color:var(--bad);animation-duration:1.6s}
+@keyframes sonar{0%{transform:scale(1);opacity:.7}100%{transform:scale(5);opacity:0}}
+
+@media (min-width:720px){
+  #sheet{left:auto;right:16px;bottom:16px;width:410px;border-radius:26px;max-height:calc(100vh - 90px)}
+  .rail{right:442px}
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media (prefers-reduced-transparency:reduce){#sheet,.rail,.seg,#toast{background:#16171a;backdrop-filter:none;-webkit-backdrop-filter:none}}
 </style>
 </head>
 <body>
 <div id="map" role="application" aria-label="Mapa de radar"></div>
-<header><h1>Tormentas · radar</h1><span class="clock" id="clock">—</span></header>
+<header>
+  <div class="brand">Tormentas</div>
+  <div class="seg" role="group" aria-label="Modo del mapa"><button id="mRadar" class="active">Radar</button><button id="mFc">Previsión</button></div>
+  <span class="clock" id="clock">—</span>
+</header>
 <div id="toast" hidden></div>
-<button id="mesaExit" class="icon">✕ Salir del modo mesa</button>
+<button id="mesaExit">Salir del modo mesa</button>
+
+<nav class="rail" aria-label="Mapa">
+  <button id="gps" title="Mi posición" aria-label="Mi posición"><svg viewBox="0 0 24 24"><path d="M20.5 3.5 3.5 10.8l7 2.2 2.2 7z"/></svg></button>
+  <button id="pick" title="Fijar en el mapa" aria-label="Fijar la posición en el mapa"><svg viewBox="0 0 24 24"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg></button>
+  <button id="sat" title="Satélite" aria-label="Satélite Meteosat"><svg viewBox="0 0 24 24"><path d="M12 3.5 3 8.2l9 4.7 9-4.7z"/><path d="m3 12.2 9 4.7 9-4.7"/><path d="m3 16.2 9 4.7 9-4.7"/></svg></button>
+</nav>
 
 <section id="sheet" aria-live="polite">
   <div class="grab" id="grab" aria-label="Arrastra para plegar o desplegar"><span></span></div>
   <div class="verdict">
     <span class="dot" id="dot"></span>
-    <div style="min-width:0">
-      <h2 id="headline">Cargando radar…</h2>
-      <p id="sub">Descargando los últimos fotogramas de RainViewer.</p>
+    <h2 id="headline">Cargando radar…</h2>
+    <p id="sub">Descargando los últimos fotogramas de RainViewer.</p>
+  </div>
+  <div id="boltline" aria-live="polite"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.3 1 3 9.2h4.2L6.4 15 13 6.6H8.7z"/></svg><span><b id="boltN">0</b> <span id="boltWord">rayos</span> en 15 min a menos de <b id="boltKm">50</b> km<span id="boltCell"></span></span><small id="boltAge"></small></div>
+  <div class="scroll">
+    <div class="hour">
+      <div class="top"><span class="lbl">Sobre tu posición</span><span id="agenote">—</span></div>
+      <div class="plot" id="plot">
+        <svg id="hoursvg" viewBox="0 0 360 100" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div id="hourhtml"></div>
+        <div class="ph" id="hph"></div>
+      </div>
+      <div class="ticks"><span style="left:0">hace 1 h</span><span class="now" style="left:33.333%">ahora</span><span style="left:50%">30 min</span><span style="left:66.667%">1 h</span><span style="left:83.333%">1 h 30</span><span style="left:100%">2 h</span></div>
+      <div class="cap" id="sparkcap">—</div>
+      <p class="facts" id="facts" hidden>Lluvia<b id="eLight">—</b><i></i>Fuerte<b id="eStrong">—</b><i></i>Muy fuerte<b id="eSevere">—</b><i></i>Rumbo<b id="eDir">—</b></p>
+      <svg id="spark" hidden></svg>
     </div>
+    <div class="row" id="radrow">
+      <button class="play playing" id="play" aria-label="Reproducir o pausar"><svg class="ip" viewBox="0 0 14 14"><path d="M3.5 1.8v10.4L12 7z"/></svg><svg class="ipa" viewBox="0 0 14 14"><rect x="3" y="2" width="2.8" height="10" rx=".8"/><rect x="8.2" y="2" width="2.8" height="10" rx=".8"/></svg></button>
+      <input type="range" id="slider" min="0" max="0" value="0" aria-label="Fotograma">
+      <span class="t" id="ftime">—</span>
+    </div>
+    <div class="row" id="fcrow">
+      <button class="play" id="fcplay" aria-label="Reproducir o pausar la previsión"><svg class="ip" viewBox="0 0 14 14"><path d="M3.5 1.8v10.4L12 7z"/></svg><svg class="ipa" viewBox="0 0 14 14"><rect x="3" y="2" width="2.8" height="10" rx=".8"/><rect x="8.2" y="2" width="2.8" height="10" rx=".8"/></svg></button>
+      <input type="range" id="fcslider" min="1" max="48" value="1" aria-label="Hora de la previsión">
+      <span class="t" id="fctime">—</span>
+    </div>
+    <div class="legend" id="fclegend" aria-label="Escala de lluvia prevista en mm/h"><span>mm/h</span><div class="fcbar" id="fcbar"></div><span id="fcrun" style="white-space:nowrap"></span></div>
+    <div class="pbox sec" id="pbox" hidden><small>Probabilidad de lluvia en 3 h, radar y modelos</small><div class="pbars" id="pbars"></div><div class="cap" id="pcap">—</div></div>
+    <div class="charts sec">
+      <div class="chart"><small>Próximas 12 h, según Open-Meteo</small><svg id="omsvg" viewBox="0 0 130 44" preserveAspectRatio="none" aria-hidden="true"></svg><div class="cap" id="omtext">—</div></div>
+    </div>
+    <div class="models sec" id="modelsBox"><small>Lluvia prevista por modelo, próximas 24 h</small><table class="mtab" id="mtab"></table><div class="mkey"><span><b style="background:rgb(90,160,240)"></b>≥ 0,5 mm/h, cuenta en Acuerdo</span><span><i class="drz" style="display:inline-block;width:4px;height:4px;border-radius:50%;background:#9fd3f5;margin-right:5px;vertical-align:middle"></i>llovizna, no cuenta</span></div><div class="mcap" id="mcap">Cargando modelos…</div></div>
+    <a class="stn" id="stn" href="mancor.html" hidden><div><b id="stnT">—</b></div><div class="si"><small><i class="lv"></i><span id="stnHead">Mancor · en directo</span></small><div class="sd" id="stnD">—</div></div><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></a>
+    <div class="acts">
+      <button id="share"><svg viewBox="0 0 24 24"><path d="M12 14V3.5"/><path d="M7.8 7.7 12 3.5l4.2 4.2"/><path d="M5.5 12.5v6a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-6"/></svg>Compartir</button>
+      <button id="mesa"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2.2"/><path d="M8.5 20h7M12 16.5V20"/></svg>Mesa</button>
+      <button id="reload"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4v4.5H15"/></svg>Actualizar</button>
+    </div>
+    <div class="legend" id="radlegend"><span class="rl">Débil</span><i class="ramp rl"></i><span class="rl">Extrema</span><span id="ver"></span></div>
   </div>
-  <div id="boltline" aria-live="polite"><span>⚡</span><span><b id="boltN">0</b> <span id="boltWord">rayos</span> en 15 min a menos de <b id="boltKm">50</b> km<span id="boltCell"></span></span><small id="boltAge"></small></div>
-  <div class="modes" role="group" aria-label="Modo del mapa"><button id="mRadar" class="active">Radar</button><button id="mFc">Previsión ICON-EU</button></div>
-  <div class="charts">
-    <div class="chart"><small>Sobre ti · últimas 2 h</small><svg id="spark" viewBox="0 0 130 44" preserveAspectRatio="none" aria-hidden="true"></svg><div class="cap" id="sparkcap">—</div></div>
-    <div class="chart"><small>Próximas 12 h · Open-Meteo</small><svg id="omsvg" viewBox="0 0 130 44" preserveAspectRatio="none" aria-hidden="true"></svg><div class="cap" id="omtext">—</div></div>
-  </div>
-  <div class="grid">
-    <div class="cell"><small>Lluvia</small><b id="eLight">—</b></div>
-    <div class="cell"><small>Fuerte</small><b id="eStrong">—</b></div>
-    <div class="cell"><small>Muy fuerte</small><b id="eSevere">—</b></div>
-    <div class="cell"><small>Rumbo · km/h</small><b id="eDir">—</b></div>
-  </div>
-  <div class="pbox" id="pbox" hidden><small>Probabilidad de lluvia · 3 h · radar + modelos</small><div class="pbars" id="pbars"></div><div class="cap" id="pcap">—</div></div>
-  <a class="stn" id="stn" href="mancor.html" hidden><div><b id="stnT">—</b></div><div class="si"><small><i class="lv"></i><span id="stnHead">Mancor · en directo</span></small><div class="sd" id="stnD">—</div></div><span class="chev">›</span></a>
-  <div class="models" id="modelsBox"><small>Lluvia prevista por modelo · próximas 24 h</small><table class="mtab" id="mtab"></table><div class="mkey"><span><b style="background:rgb(90,160,240)"></b>lluvia ≥0,5 mm/h, cuenta en Acuerdo (colores como el mapa)</span><span><i class="drz" style="display:inline-block;width:4px;height:4px;border-radius:50%;background:#9fd3f5;margin-right:4px"></i>llovizna, no cuenta</span></div><div class="mcap" id="mcap">Cargando modelos…</div></div>
-  <div class="row" id="fcrow">
-    <button class="icon" id="fcplay" aria-label="Reproducir o pausar la previsión">▶</button>
-    <input type="range" id="fcslider" min="1" max="48" value="1" aria-label="Hora de la previsión">
-    <span class="t" id="fctime">—</span>
-  </div>
-  <div class="legend" id="fclegend" aria-label="Escala de lluvia prevista en mm/h"><span>mm/h</span><div class="fcbar" id="fcbar"></div><span id="fcrun" style="white-space:nowrap"></span></div>
-  <div class="row" id="radrow">
-    <button class="icon" id="play" aria-label="Reproducir o pausar">⏸</button>
-    <input type="range" id="slider" min="0" max="0" value="0" aria-label="Fotograma">
-    <span class="t" id="ftime">—</span>
-  </div><!-- radrow -->
-  <div class="btns">
-    <button id="gps">📍 Mi posición</button>
-    <button id="pick">🏠 Fijar en el mapa</button>
-    <button id="reload">↻ Actualizar</button>
-    <button id="sat">🛰 Satélite</button>
-    <button id="share">↗ Compartir</button>
-    <button id="mesa">🖥 Mesa</button>
-  </div>
-  <div class="legend"><span>Débil</span><i style="background:linear-gradient(90deg,#88ddee,#004768)"></i><i style="background:linear-gradient(90deg,#ffee00,#ff8100)"></i><i style="background:linear-gradient(90deg,#ff4400,#5d0000)"></i><i style="background:#ff6cff"></i><span>Extrema</span><span id="agenote" style="margin-left:auto"></span><span id="ver" style="margin-left:8px;opacity:.7"></span></div>
 </section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -234,7 +339,7 @@ function savePos(){ try{ localStorage.setItem('tormentas.pos', JSON.stringify(S.
 
 // ---------- Mapa ----------
 const map = L.map('map', { zoomControl:false, attributionControl:true, worldCopyJump:false }).setView([S.pos.lat, S.pos.lng], 8);
-L.control.zoom({ position:'topright' }).addTo(map);
+L.control.zoom({ position:'bottomleft' }).addTo(map);
 L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
   maxNativeZoom:16, maxZoom:18, attribution:'Mapa © Esri · radar © RainViewer · rayos © Blitzortung.org · previsión © DWD, Open-Meteo'
 }).addTo(map);
@@ -242,9 +347,9 @@ L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_D
   maxNativeZoom:16, maxZoom:18, opacity:.8, zIndex:8, pane:'overlayPane'
 }).addTo(map);
 const overlays = L.layerGroup().addTo(map);
-const homeIcon = L.divIcon({ className:'home', html:'<svg width="26" height="26" viewBox="0 0 26 26"><circle cx="13" cy="13" r="6" fill="#ffb000" stroke="#0b1220" stroke-width="2"/><circle cx="13" cy="13" r="11" fill="none" stroke="#ffb000" stroke-width="1.5" opacity=".6"/></svg>', iconSize:[26,26], iconAnchor:[13,13] });
+const homeIcon = L.divIcon({ className:'home', html:'<i class="ring"></i><i class="pin"></i>', iconSize:[26,26], iconAnchor:[13,13] });
 let homeMarker = L.marker([S.pos.lat,S.pos.lng], { icon:homeIcon, keyboard:false }).addTo(map);
-let homeCircle = L.circle([S.pos.lat,S.pos.lng], { radius:CFG.radiusKm*1000, color:'#ffb000', weight:1, fill:false, dashArray:'4 4', interactive:false }).addTo(map);
+let homeCircle = L.circle([S.pos.lat,S.pos.lng], { radius:CFG.radiusKm*1000, color:'#f4f3f0', opacity:.35, weight:1, fill:false, dashArray:'2 5', interactive:false }).addTo(map);
 map.on('click', e => { if(!S.picking) return; S.picking=false; $('pick').classList.remove('active'); setPos({lat:e.latlng.lat, lng:e.latlng.lng, name:'Punto fijado'}); });
 
 function setPos(p){ S.pos=p; savePos(); homeMarker.setLatLng([p.lat,p.lng]); homeCircle.setLatLng([p.lat,p.lng]); map.panTo([p.lat,p.lng]); toast('Posición: '+p.name); analyze(); if(typeof boltRecenter==='function') boltRecenter(); if(typeof loadOutlook==='function') loadOutlook(true); if(typeof loadModels==='function') loadModels(true); if(FC.on) fcUpdate(); }
@@ -272,10 +377,11 @@ function showFrame(i){
   if(!S.playList.length) return;
   S.idx = Math.max(0, Math.min(S.playList.length-1, i));
   S.playList.forEach((f,k)=>S.layers.get(f.path).setOpacity(!FC.on && k===S.idx?0.72:0));
-  $('slider').value = S.idx;
+  $('slider').value = S.idx; $('slider').style.setProperty('--p',(S.playList.length>1?S.idx/(S.playList.length-1)*100:100)+'%');
   const f=S.playList[S.idx];
   $('ftime').textContent = hhmm(f.time) + (f.kind==='nowcast'?' ▸':'');
   if(S.analysis && !FC.on) draw(S.analysis, (f.time-S.analysis.frameTime)/60);
+  hourPlayhead(f.time);
 }
 function hhmm(t){ return new Date(t*1000).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}); }
 function tick(){
@@ -283,7 +389,7 @@ function tick(){
   const last = S.idx===S.playList.length-1;
   S.timer = setTimeout(()=>{ showFrame(last?0:S.idx+1); tick(); }, last?1800:650);
 }
-function setPlaying(p){ S.playing=p; $('play').textContent=p?'⏸':'▶'; clearTimeout(S.timer); if(p) tick(); }
+function setPlaying(p){ S.playing=p; $('play').classList.toggle('playing',p); clearTimeout(S.timer); if(p) tick(); }
 $('play').onclick = ()=>setPlaying(!S.playing);
 $('slider').oninput = e=>{ setPlaying(false); showFrame(+e.target.value); };
 
@@ -544,7 +650,7 @@ const fmtMin=m=>{ if(m==null) return '—'; const r=Math.round(m); return r<1?'a
 function render(r){
   const elapsed=(Date.now()-r.computedAt)/60e3; // minutos desde el análisis: cuenta atrás entre fotogramas
   const age=Math.round(r.ageMin+elapsed);
-  $('agenote').textContent=`radar de las ${hhmm(r.frameTime)} (hace ${age} min)`;
+  $('agenote').textContent=`Radar de las ${hhmm(r.frameTime)} · hace ${age} min`;
   const adj=t=>t==null?null:Math.max(0,t-elapsed);
   let head, sub, cls;
   if(r.noCov){ head='Sin cobertura de radar sobre tu posición'; sub='Aquí no llega ningún radar de la red: no se puede saber si llueve ni avisar.'; cls='warn'; }
@@ -571,14 +677,14 @@ function render(r){
     if(r.endLight!=null && Lt.p>=yes) sub+=r.endOpen?` Lluvia durante más de ${fmtMin(r.endLight-r.startLight)}.`:` Duración estimada ${fmtMin(r.endLight-r.startLight)}.`;
     if(r.conf==='baja' && !viento) sub+=' Tormentas de formación local: fíate más de la animación que del número.';
   }
-  $('headline').textContent=head; $('sub').textContent=sub; $('dot').className='dot '+cls;
+  heroSet(head,sub,cls);
   if(typeof boltRender==='function') boltRender(true);
   const celda=st=>st.p<CFG.probMaybe?'—':fmtMin(adj(st.t))+(st.p>=CFG.probYes&&r.vSrc!=='viento'?'':' ?'); // «?» = solo en parte de los rumbos posibles
   $('eLight').textContent = r.v&&!r.noCov?celda(r.st.light):'—';
   $('eStrong').textContent = r.v&&!r.noCov?celda(r.st.strong):'—';
   $('eSevere').textContent = r.v&&!r.noCov?celda(r.st.severe):'—';
   $('eDir').textContent = r.v&&!r.noCov?(r.speedKmh<6?'estac.':`${r.vSrc==='viento'?'≈':''}${dirName(r.bearing)} ${Math.round(r.speedKmh)}`):'—';
-  renderMix();
+  renderMix(); renderHour(r);
 }
 function draw(r, dtMin){
   // dtMin: minutos del fotograma mostrado respecto al analizado (negativo en fotogramas antiguos).
@@ -629,7 +735,7 @@ function draw(r, dtMin){
 map.on('zoomend',()=>{ if(S.analysis && !FC.on){ const cur=S.playList[S.idx]; draw(S.analysis, cur?(cur.time-S.analysis.frameTime)/60:0); } });
 
 // ---------- Sparkline sobre la posición ----------
-function renderSpark(r){
+function renderSpark(r){ setTimeout(()=>renderHour(r),0);
   const svg=$('spark'), vals=r.spark||[], n=vals.length;
   if(r.noCov){ svg.innerHTML=''; $('sparkcap').textContent='Sin cobertura de radar aquí'; return; }
   if(n<2){ svg.innerHTML=''; $('sparkcap').textContent='—'; return; }
@@ -879,13 +985,13 @@ async function fcEnsureRef(){
 function fcBase(){ const d=new Date(); d.setUTCMinutes(0,0,0); return d; }
 function fcIso(h){ const d=new Date(FC.base.getTime()+h*3600e3); return d.toISOString().replace('.000Z','Z'); }
 function fcShow(h){
-  FC.h=Math.max(1,Math.min(48,h)); $('fcslider').value=FC.h;
+  FC.h=Math.max(1,Math.min(48,h)); $('fcslider').value=FC.h; $('fcslider').style.setProperty('--p',((FC.h-1)/47*100)+'%');
   const t=new Date(FC.base.getTime()+FC.h*3600e3);
   $('fcrun').textContent=FC.ref?`pasada ${FC.ref.slice(8,10)}/${FC.ref.slice(5,7)} ${FC.ref.slice(11,13)} UTC`:'';
   $('fctime').textContent=`+${FC.h} h · ${t.toLocaleString('es-ES',{weekday:'short',hour:'2-digit',minute:'2-digit'})}`;
   fcUpdate();
 }
-function fcPlay(p){ FC.playing=p; $('fcplay').textContent=p?'⏸':'▶'; clearTimeout(FC.timer);
+function fcPlay(p){ FC.playing=p; $('fcplay').classList.toggle('playing',p); clearTimeout(FC.timer);
   const step=()=>{ if(!FC.playing) return; fcShow(FC.h>=48?1:FC.h+1); FC.timer=setTimeout(step, FC.h>=48?1500:900); }; if(p) FC.timer=setTimeout(step,900); }
 function setMode(fc){
   FC.on=fc; document.body.classList.toggle('fc',fc); $('mFc').classList.toggle('active',fc); $('mRadar').classList.toggle('active',!fc);
@@ -950,22 +1056,40 @@ function renderModels(){
   $('mcap').textContent=t; $('mcap').classList.toggle('risk', st.length>0 || strong.length>0);
 }
 
-// ---------- Hoja inferior arrastrable ----------
-const sheet=$('sheet'); let sheetCollapsed=false, sheetMax=0, drag=null;
-function sheetMeasure(){ const r=sheet.getBoundingClientRect(), v=$('sub').getBoundingClientRect(); sheetMax=Math.max(0, r.height-(v.bottom-r.top)-10); }
-function sheetApply(){ if(document.body.classList.contains('mesa')){ sheet.style.transform='translateY(0)'; return; } sheetMeasure(); sheet.style.transform=`translateY(${sheetCollapsed?sheetMax:0}px)`; }
+// ---------- Hoja inferior: muelle interrumpible ----------
+const sheet=$('sheet'); let sheetCollapsed=false, sheetMax=0, sheetY=0, drag=null, sheetRaf=0;
+const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
+function sheetMeasure(){ const r=sheet.getBoundingClientRect(), v=$('sub').getBoundingClientRect(); sheetMax=Math.max(0, r.height-(v.bottom-r.top)-14); }
+function sheetSet(y){ sheetY=y; sheet.style.transform=`translate3d(0,${y.toFixed(2)}px,0)`; }
+// Muelle con los dos parámetros de Apple: amortiguación (1 = sin rebote) y respuesta en segundos.
+function sheetTo(target, v0, zeta, resp){ cancelAnimationFrame(sheetRaf); sheetRaf=0;
+  if(reduceMotion.matches){ sheetSet(target); return; }
+  const w=2*Math.PI/(resp||0.38), z=zeta==null?1:zeta; let x=sheetY, v=v0||0, last=performance.now();
+  const step=now=>{ const dt=Math.min(0.032,Math.max(0.001,(now-last)/1000)); last=now;
+    v+=(-w*w*(x-target)-2*z*w*v)*dt; x+=v*dt; sheetSet(x);
+    if(Math.abs(x-target)<0.4 && Math.abs(v)<8){ sheetSet(target); sheetRaf=0; return; }
+    sheetRaf=requestAnimationFrame(step); };
+  sheetRaf=requestAnimationFrame(step); }
+function sheetApply(){ if(document.body.classList.contains('mesa')){ cancelAnimationFrame(sheetRaf); sheetRaf=0; sheetSet(0); return; } sheetMeasure(); sheetTo(sheetCollapsed?sheetMax:0); }
 function setSheet(c){ sheetCollapsed=c; sheetApply(); try{ localStorage.setItem('tormentas.sheet',c?'1':'0'); }catch(e){} }
+const rubber=(o,d)=>(o*d*0.55)/(d+0.55*Math.abs(o)); // resistencia progresiva más allá del borde
 function sheetDown(e){ if(document.body.classList.contains('mesa') || e.target.closest('button,input,a')) return;
-  sheetMeasure(); drag={ y0:e.clientY, t0:Date.now(), base:sheetCollapsed?sheetMax:0, moved:false }; sheet.classList.add('dragging');
+  cancelAnimationFrame(sheetRaf); sheetRaf=0; sheetMeasure(); // se agarra donde esté, aunque se esté moviendo
+  drag={ y0:e.clientY, base:sheetY, moved:false, hist:[[e.timeStamp,e.clientY]] };
   try{ e.currentTarget.setPointerCapture(e.pointerId); }catch(err){} }
-function sheetMove(e){ if(!drag) return; const dy=e.clientY-drag.y0; if(Math.abs(dy)>4) drag.moved=true;
-  sheet.style.transform=`translateY(${Math.max(0,Math.min(sheetMax,drag.base+dy))}px)`; }
-function sheetUp(e){ if(!drag) return; sheet.classList.remove('dragging'); const dy=e.clientY-drag.y0, vel=dy/Math.max(1,Date.now()-drag.t0); let c;
-  if(!drag.moved) c=!sheetCollapsed; else if(Math.abs(vel)>0.4) c=vel>0; else c=(drag.base+dy)>sheetMax/2; drag=null; setSheet(c); }
+function sheetMove(e){ if(!drag) return; const dy=e.clientY-drag.y0; if(Math.abs(dy)>6) drag.moved=true;
+  let y=drag.base+dy; if(y<0) y=-rubber(-y,240); else if(y>sheetMax) y=sheetMax+rubber(y-sheetMax,240);
+  sheetSet(y); drag.hist.push([e.timeStamp,e.clientY]); while(drag.hist.length>2 && e.timeStamp-drag.hist[0][0]>100) drag.hist.shift(); }
+function sheetUp(e){ if(!drag) return; const h=drag.hist, a=h[0], z=h[h.length-1];
+  const vel = z[0]>a[0] ? (z[1]-a[1])/(z[0]-a[0])*1000 : 0; // px/s, positivo hacia abajo
+  let c; if(!drag.moved) c=!sheetCollapsed; else c=(sheetY+(vel/1000)*0.99/(1-0.99))>sheetMax/2; // destino según adónde iba
+  const moved=drag.moved; drag=null; sheetCollapsed=c; try{ localStorage.setItem('tormentas.sheet',c?'1':'0'); }catch(err){}
+  sheetTo(c?sheetMax:0, moved?vel:0, moved?0.86:1, 0.36); }
 for(const el of [$('grab'), document.querySelector('.verdict')]){ el.addEventListener('pointerdown',sheetDown); el.addEventListener('pointermove',sheetMove); el.addEventListener('pointerup',sheetUp); el.addEventListener('pointercancel',sheetUp); }
-new ResizeObserver(()=>{ if(sheetCollapsed) sheetApply(); }).observe(sheet);
+const sheetRO=new ResizeObserver(()=>{ if(drag||sheetRaf||document.body.classList.contains('mesa')) return; sheetMeasure(); sheetSet(sheetCollapsed?sheetMax:0); });
+sheetRO.observe(sheet); sheetRO.observe($('sub'));
 window.addEventListener('resize',()=>sheetApply());
-try{ if(localStorage.getItem('tormentas.sheet')==='1') setSheet(true); }catch(e){}
+try{ if(localStorage.getItem('tormentas.sheet')==='1'){ sheetCollapsed=true; requestAnimationFrame(()=>{ sheetMeasure(); sheetSet(sheetMax); }); } }catch(e){}
 
 // ---------- Modo mesa ----------
 let wakeLock=null;
@@ -1007,6 +1131,7 @@ function boltConnect(){
     const d=kmBetween(S.pos.lat,S.pos.lng,j.lat,j.lon); if(d>CFG.boltRangeKm) return;
     const mk=L.marker([j.lat,j.lon],{icon:boltIcon(0),interactive:false,keyboard:false}).addTo(bolts);
     B.list.push({t, lat:j.lat, lon:j.lon, d, mk}); if(B.list.length>1500){ const old=B.list.shift(); bolts.removeLayer(old.mk); }
+    if(d<=CFG.boltNearKm) boltFlash();
     boltRender(); };
   ws.onclose=()=>{ B.ws=null; boltSchedule(); };
   ws.onerror=()=>{ try{ws.close();}catch(e){} };
@@ -1128,6 +1253,60 @@ async function checkVersion(){ try{ const r=await fetch(location.pathname,{metho
   else if(t!==pageTag){ toast('Hay una versión nueva de la página, recargando…'); setTimeout(()=>location.reload(),1500); } }catch(e){} }
 checkVersion(); setInterval(checkVersion, 5*60e3);
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ checkVersion(); refresh(false); boltConnect(); boltRender(true); if(document.body.classList.contains('mesa')) wakeOn(); } });
+
+// ---------- Presentación (rediseño) ----------
+function esc(t){ return String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function heroSet(head,sub,cls){
+  const h=$('headline'), changed=h.dataset.t!==head; h.dataset.t=head;
+  h.innerHTML=esc(head).replace(/(\d+ h \d+|\d+ min|ahora)/,'<span class="num">$1</span>');
+  $('sub').textContent=sub; $('dot').className='dot '+cls;
+  if(changed){ h.classList.remove('swap'); void h.offsetWidth; h.classList.add('swap'); }
+}
+// El color de estado sigue al punto (también cuando lo cambian los rayos).
+new MutationObserver(()=>{ const m=$('dot').className.match(/\b(ok|warn|bad)\b/); document.body.dataset.state=m?m[1]:''; })
+  .observe($('dot'),{attributes:true,attributeFilter:['class']});
+let flashAt=0;
+function boltFlash(){ const now=Date.now(); if(now-flashAt<8000) return; flashAt=now;
+  const l=$('boltline'); l.classList.remove('flash'); void l.offsetWidth; l.classList.add('flash'); }
+
+// Gráfico «Sobre tu posición» (a lo Dark Sky): de hace 1 h (lo observado) a dentro de 2 h (la extrapolación del rumbo).
+const HR={ T0:-60, T1:120, W:360, H:100 };
+const hx=t=>(t-HR.T0)/(HR.T1-HR.T0)*HR.W, hy=v=>HR.H-Math.max(0,Math.min(1,(v-10)/50))*(HR.H-4);
+const hpct=t=>(Math.max(HR.T0,Math.min(HR.T1,t))-HR.T0)/(HR.T1-HR.T0)*100;
+function smoothPath(P){ let d=`M${P[0][0].toFixed(1)} ${P[0][1].toFixed(1)}`;
+  for(let i=1;i<P.length;i++){ const [x0,y0]=P[i-1], [x1,y1]=P[i], m=((x0+x1)/2).toFixed(1); d+=` C${m} ${y0.toFixed(1)} ${m} ${y1.toFixed(1)} ${x1.toFixed(1)} ${y1.toFixed(1)}`; }
+  return d; }
+function areaPath(P){ const d=smoothPath(P); return `${d} L${P[P.length-1][0].toFixed(1)} ${HR.H} L${P[0][0].toFixed(1)} ${HR.H} Z`; }
+function renderHour(r){
+  const svg=$('hoursvg'), html=$('hourhtml'), plot=$('plot'); if(!svg||!r) return;
+  const nowS=Date.now()/1000, off=(nowS-r.frameTime)/60;
+  let s=`<defs><clipPath id="hclip"><rect x="0" y="-20" width="${HR.W}" height="${HR.H+20}"/></clipPath><linearGradient id="gfut" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--state);stop-opacity:.5"/><stop offset="1" style="stop-color:var(--state);stop-opacity:.03"/></linearGradient></defs>`, h='', msg='', maybe=false;
+  for(const [v,lab] of [[CFG.thr.light,'lluvia'],[CFG.thr.strong,'fuerte'],[CFG.thr.severe,'muy fuerte']]){ s+=`<line class="gl" x1="0" x2="${HR.W}" y1="${hy(v)}" y2="${hy(v)}"/>`; h+=`<span class="yl" style="top:${hy(v)}%">${lab}</span>`; }
+  s+=`<line class="base" x1="0" x2="${HR.W}" y1="${HR.H}" y2="${HR.H}"/>`;
+  if(!r.noCov && r.spark && r.sparkTimes){ const P=[]; r.sparkTimes.forEach((t,i)=>{ const m=(t-nowS)/60; if(m>=HR.T0-10) P.push([hx(m),hy(r.spark[i])]); });
+    if(P.length>1) s+=`<g clip-path="url(#hclip)"><path class="pa" d="${areaPath(P)}"/><path class="pl" d="${smoothPath(P)}"/></g>`; }
+  if(r.noCov) msg='Sin cobertura de radar aquí';
+  else if(r.series){
+    const P=[]; for(let k=0;k<r.lastValid;k++){ const t=k-off; if(t>HR.T1+1) break; let v=r.series[k]; const a=r.series[k-1], b=r.series[k+1];
+      if(k>0 && k+1<r.lastValid && !Number.isNaN(a) && !Number.isNaN(b)) v=(a+2*v+b)/4; P.push([hx(t),hy(v)]); }
+    if(P.length>1) s+=`<g clip-path="url(#hclip)"><path class="fa" d="${areaPath(P)}"/><path class="fl" d="${smoothPath(P)}"/></g>`;
+    const covEnd=r.lastValid-off; if(covEnd<HR.T1-10) h+=`<span class="msg" style="left:${hpct(Math.max(0,covEnd))}%;right:0">fuera de la cobertura del radar</span>`;
+    maybe = r.vSrc==='viento' || !r.st || r.st.light.p<CFG.probYes;
+    if(r.st){ const el=(Date.now()-r.computedAt)/60e3, L=r.st.light, St=r.st.strong;
+      const tL=L.p>=CFG.probMaybe&&L.t!=null?L.t-el:null, tS=St.p>=CFG.probMaybe&&St.t!=null?St.t-el:null;
+      if(tS!=null && tS>2 && tS<=HR.T1) h+=`<i class="mk" style="left:${hpct(tS)}%"><span>fuerte</span></i>`;
+      if(tL!=null && tL>2 && tL<=HR.T1 && (tS==null || Math.abs(tS-tL)>14)) h+=`<i class="mk" style="left:${hpct(tL)}%"><span>lluvia</span></i>`; }
+  } else if(r.rainPx<CFG.minRainPx) s+=`<line class="fz" x1="${hx(0)}" x2="${HR.W}" y1="${HR.H-1}" y2="${HR.H-1}"/>`;
+  else msg='Hay lluvia cerca, pero sin rumbo claro: mira la animación';
+  if(msg) h+=`<span class="msg" style="left:${hpct(0)}%;right:0">${msg}</span>`;
+  s+=`<line class="nowl" x1="${hx(0)}" x2="${hx(0)}" y1="0" y2="${HR.H}"/>`;
+  svg.innerHTML=s; html.innerHTML=h; plot.classList.toggle('maybe',maybe);
+  $('facts').hidden=!(r.v && !r.noCov && r.st && (r.st.light.p>=CFG.probMaybe || r.st.strong.p>=CFG.probMaybe));
+}
+// El cabezal del gráfico sigue al fotograma que enseña el mapa.
+let phLast=null;
+function hourPlayhead(t){ const ph=$('hph'); if(!ph) return; const p=hpct((t-Date.now()/1000)/60);
+  ph.classList.toggle('jump', phLast!=null && p<phLast-1); ph.style.left=p+'%'; phLast=p; }
 </script>
 </body>
 </html>

@@ -15,7 +15,8 @@ a tu posición. Una sola página HTML, sin servidor ni claves.
 - Constantes ajustadas con radar real archivado (9 zonas, una mañana de nov-2026): sirve hasta ~60 min; la lluvia fuerte a más de 30 min es poco predecible con cualquier método.
 - Rayos: flujo en tiempo real de Blitzortung.org (protocolo no oficial; cruces que se desvanecen en 30 min).
 - Células eléctricas: agrupación de los rayos de los últimos 15 min, ritmo, tendencia, rumbo y ETA (el rumbo necesita unos 8 min de página abierta).
-- Sparkline: intensidad máxima sobre la posición en cada fotograma de las últimas 2 h.
+- Sobre tu posición (a lo Dark Sky): de hace 1 h (intensidad máxima observada en cada fotograma) a dentro de 2 h (extrapolación con el rumbo), con marcas de llegada; un cabezal sigue a la animación del radar.
+- Diseño (dic-2026): mapa a pantalla completa, hoja con física de muelle, interfaz monocroma (el color es del radar y del aviso). Versión anterior: index-anterior.html.
 - Próximas 12 h: probabilidad de lluvia, CAPE y código de tiempo de Open-Meteo (gratis, sin clave).
 - Satélite: Meteosat vía EUMETSAT View (WMS gratuito): RGB de convección de día, infrarrojo MTG de noche, y contornos RDT (células en desarrollo).
 - Previsión: modo con la precipitación horaria de ICON-EU (valores numéricos del WCS del DWD en GeoTIFF, leídos con geotiff.js y pintados con una rampa continua propia; zona de ±8° × ±5° alrededor de la posición, 48 h) y tabla de cinco modelos para la posición (AROME HD, ICON-EU, ECMWF IFS, GFS, UKMO vía Open-Meteo) con fila de acuerdo.
