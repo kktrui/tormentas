@@ -383,6 +383,15 @@ function showFrame(i){
   if(S.analysis && !FC.on) draw(S.analysis, (f.time-S.analysis.frameTime)/60);
   hourPlayhead(f.time);
 }
+// Las fechas del CSV son hora de Mallorca sin zona. Se dejan como "hora de pared" para etiquetas y días,
+// y para calcular cuánto hace se convierten al instante real, esté donde esté el móvil.
+function madridMs(s){
+  const [d,h]=s.split(' '),[Y,M,D]=d.split('-').map(Number),[hh,mm]=h.split(':').map(Number), g=Date.UTC(Y,M-1,D,hh,mm);
+  const fmt=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Madrid',hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+  const off=t=>{const p={};fmt.formatToParts(t).forEach(x=>p[x.type]=x.value);return Date.UTC(+p.year,p.month-1,+p.day,+p.hour,+p.minute)-t;};
+  let t=g-off(g); return g-off(t);
+}
+const madridHoy=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid'}).format(new Date());
 function hhmm(t){ return new Date(t*1000).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'}); }
 function tick(){
   if(!S.playing || !S.playList.length) return;
@@ -1236,7 +1245,7 @@ async function stnLoad(){
     const last=rows[rows.length-1]; if(!last) return;
     const day=last.t.toDateString(), today=rows.filter(o=>o.t.toDateString()===day);
     const rain=today.reduce((a,o)=>a+(+o.lluvia_10min_mm||0),0), tv=today.map(o=>+o.temp_aire_c);
-    const f=(v,d=1)=>(+v).toFixed(d).replace('.',','), ago=Math.round((Date.now()-last.t)/60e3);
+    const f=(v,d=1)=>(+v).toFixed(d).replace('.',','), ago=Math.round((Date.now()-madridMs(last.fecha_dato))/60e3);
     const el=$('stn'); el.hidden=false; el.classList.toggle('late',ago>20&&ago<=60); el.classList.toggle('off',ago>60);
     $('stnT').textContent=f(last.temp_aire_c)+' °C';
     $('stnHead').textContent=`Mancor · ${ago<=20?'en directo':ago<=60?'con retraso':'sin datos'} · hace ${ago<120?ago+' min':Math.round(ago/60)+' h'}`; el.title=`Dato de las ${last.fecha_dato.slice(11)} · estación STM10 RiscBal-UIB`;

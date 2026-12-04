@@ -94,6 +94,15 @@ Registro propio cada 10 min desde el 9-nov-2026; los huecos son periodos sin dat
 <script>
 const $=id=>document.getElementById(id);
 const fmt=(v,d=1)=>v==null||isNaN(v)?'—':v.toFixed(d).replace('.',',');
+// Las fechas del CSV son hora de Mallorca sin zona. Se dejan como "hora de pared" para etiquetas y días,
+// y para calcular cuánto hace se convierten al instante real, esté donde esté el móvil.
+function madridMs(s){
+  const [d,h]=s.split(' '),[Y,M,D]=d.split('-').map(Number),[hh,mm]=h.split(':').map(Number), g=Date.UTC(Y,M-1,D,hh,mm);
+  const fmt=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Madrid',hourCycle:'h23',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'});
+  const off=t=>{const p={};fmt.formatToParts(t).forEach(x=>p[x.type]=x.value);return Date.UTC(+p.year,p.month-1,+p.day,+p.hour,+p.minute)-t;};
+  let t=g-off(g); return g-off(t);
+}
+const madridHoy=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid'}).format(new Date());
 const hhmm=d=>d.toTimeString().slice(0,5);
 const dmy=d=>`${d.getDate()}/${d.getMonth()+1}`;
 let ROWS=[], RANGE=+(localStorage.mancorRange||24);
@@ -105,7 +114,7 @@ async function load(){
   catch(e){ txt=await (await fetch('mancor/STM10.csv?'+Date.now())).text(); }
   const [head,...lines]=txt.trim().split('\n'); const H=head.split(',');
   ROWS=lines.map(l=>{const c=l.split(','),o={};H.forEach((h,i)=>o[h]=c[i]);
-    return {t:new Date(o.fecha_dato.replace(' ','T')),temp:+o.temp_aire_c,hr:+o.humedad_aire_pct,suelo:+o.humedad_suelo_pct,
+    return {t:new Date(o.fecha_dato.replace(' ','T')),f:o.fecha_dato,temp:+o.temp_aire_c,hr:+o.humedad_aire_pct,suelo:+o.humedad_suelo_pct,
       r10:+o.lluvia_10min_mm,viento:+o.viento_kmh,vdir:o.viento_dir,racha:+o.racha_kmh,rdir:o.racha_dir};});
   render();
 }
@@ -113,9 +122,9 @@ async function load(){
 function render(){
   const bs=[...document.querySelectorAll('#seg button')]; bs.forEach(b=>b.classList.toggle('on',+b.dataset.r===RANGE)); $('seg').style.setProperty('--i',Math.max(0,bs.findIndex(b=>+b.dataset.r===RANGE)));
   if(!ROWS.length) return;
-  const last=ROWS.at(-1), ago=Math.round((Date.now()-last.t)/60000);
+  const last=ROWS.at(-1), ago=Math.round((Date.now()-madridMs(last.f))/60000);
   const cls=ago<=20?'':ago<=60?' late':' off', lbl=ago<=20?'En directo':ago<=60?'Con retraso':'Sin datos recientes';
-  $('sub').innerHTML=`<span class="live${cls}"><i></i>${lbl}</span> · dato de las ${hhmm(last.t)}${last.t.toDateString()!==new Date().toDateString()?' del '+dmy(last.t):''} · hace ${ago<120?ago+' min':Math.round(ago/60)+' h'}`;
+  $('sub').innerHTML=`<span class="live${cls}"><i></i>${lbl}</span> · dato de las ${hhmm(last.t)}${last.f.slice(0,10)!==madridHoy()?' del '+dmy(last.t):''} · hace ${ago<120?ago+' min':Math.round(ago/60)+' h'}`;
   const today=ROWS.filter(r=>r.t.toDateString()===last.t.toDateString());
   const tmax=Math.max(...today.map(r=>r.temp)), tmin=Math.min(...today.map(r=>r.temp));
   const rainToday=today.reduce((s,r)=>s+(r.r10||0),0);
