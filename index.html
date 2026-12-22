@@ -315,7 +315,8 @@ const CFG = {
   boltNearKm: 50,        // radio del contador de rayos cercanos
   hailDbz: 55,           // reflectividad a partir de la cual se avisa de posible granizo
   trackDbz: 25,          // umbral para seguir la célula hacia atrás hasta su aparición
-  trackKm: 18,           // radio de búsqueda entre fotogramas al seguirla
+  trackKm: 18,           // radio del recuadro de lluvia que se compara entre fotogramas al seguirla
+  trackDevKm: 6,         // cuánto puede apartarse de lo esperado en 10 min (≈ 36 km/h)
   sigmaKm: 180,          // peso gaussiano alrededor de la posición al correlar
   cellSigmaKm: 90,       // ídem alrededor de la célula, para su movimiento propio
   motDbz: 15,            // eco mínimo que cuenta para medir el movimiento
@@ -555,24 +556,29 @@ async function halfFieldFor(frame,g,full){ // campo a media resolución (512×51
   return h;
 }
 function trackBack(halves, frames, cell, v, g){
-  // Desde la posición actual, retrocede fotograma a fotograma: posición esperada = actual − vector,
-  // y allí busca el centroide (ponderado por intensidad) de los ecos ≥ trackDbz. Se para cuando la célula no existía.
-  // Umbral adaptado: en células débiles baja hasta 15 dBZ. Se tolera un fotograma en que el radar la pierda.
-  const W2=W/2, R=Math.max(3,Math.round(CFG.trackKm/(g.kmPerPx*2))), R2=R*R, thr=Math.max(15,Math.min(CFG.trackDbz,cell.maxDbz-12)), out=[];
-  let px=cell.x/2, py=cell.y/2, miss=0;
+  // Retrocede fotograma a fotograma comparando el dibujo de la lluvia: toma el recuadro alrededor de la célula y busca
+  // dónde encaja mejor (correlación) en el fotograma anterior, cerca de donde tocaba según el rumbo medido.
+  // No usa el centro de la mancha: en bandas largas ese centro salta cuando los ecos se unen o se parten.
+  // Umbral adaptado: en células débiles baja hasta 15 dBZ. Se para cuando la célula no existía o ya no hay parecido.
+  const W2=W/2, kmH=g.kmPerPx*2, P=Math.max(4,Math.round(CFG.trackKm/kmH)), thr=Math.max(15,Math.min(CFG.trackDbz,cell.maxDbz-12)), out=[];
+  const val=(H,x,y)=>x<0||y<0||x>=W2||y>=W2?0:Math.max(0,H[y*W2+x]-10);
+  let px=cell.x/2, py=cell.y/2, ux=v.dx/2, uy=v.dy/2, miss=0;
   for(let k=halves.length-2;k>=0;k--){
-    const dt=(frames[k+1].time-frames[k].time)/600, ex=px-v.dx/2*dt, ey=py-v.dy/2*dt, H=halves[k];
-    // semilla: el píxel con eco más cercano a la posición esperada; luego solo su mancha conectada
-    let seed=-1, bd=Infinity;
-    for(let y=Math.max(0,Math.round(ey-R));y<=Math.min(W2-1,Math.round(ey+R));y++)for(let x=Math.max(0,Math.round(ex-R));x<=Math.min(W2-1,Math.round(ex+R));x++){
-      const dd=(x-ex)**2+(y-ey)**2; if(dd>R2||H[y*W2+x]<thr) continue; if(dd<bd){ bd=dd; seed=y*W2+x; } }
-    let sx=0,sy=0,sw=0,n=0,mx=0;
-    if(seed>=0){ const seen=new Set([seed]), st=[seed], sxx=seed%W2, syy=(seed-sxx)/W2, L2=2*R;
-      while(st.length){ const i=st.pop(), x=i%W2, y=(i-x)/W2, d=H[i], w=d-thr+1; sx+=x*w; sy+=y*w; sw+=w; n++; if(d>mx) mx=d;
-        for(const [nx,ny] of [[x+1,y],[x-1,y],[x,y+1],[x,y-1]]){ if(nx<0||ny<0||nx>=W2||ny>=W2||Math.abs(nx-sxx)>L2||Math.abs(ny-syy)>L2) continue;
-          const j=ny*W2+nx; if(seen.has(j)||H[j]<thr) continue; seen.add(j); st.push(j); } } }
-    if(n<3){ if(++miss>1) break; px=ex; py=ey; continue; }
-    miss=0; px=sx/sw; py=sy/sw; out.unshift({x:px*2,y:py*2,time:frames[k].time,dbz:mx});
+    const dt=(frames[k+1].time-frames[k].time)/600, A=halves[k+1], B=halves[k], cx=Math.round(px), cy=Math.round(py);
+    const ex=ux*dt, ey=uy*dt, S1=Math.max(2,Math.round(CFG.trackDevKm*dt/kmH)), x0=Math.round(-ex), y0=Math.round(-ey);
+    const score=(sx,sy)=>{ let n=0,a=0,b=0,aa=0,bb=0,ab=0;
+      for(let j=-P;j<=P;j++)for(let i=-P;i<=P;i++){ if(i*i+j*j>P*P) continue; const p=val(A,cx+i,cy+j), q=val(B,cx+i+sx,cy+j+sy); n++; a+=p; b+=q; aa+=p*p; bb+=q*q; ab+=p*q; }
+      const d=Math.sqrt((aa-a*a/n)*(bb-b*b/n)); return d>1e-6?(ab-a*b/n)/d:-1; };
+    const M=new Map(), at=(i,j)=>{ const q=i+','+j; if(!M.has(q)) M.set(q,score(x0+i,y0+j)); return M.get(q); };
+    let best=-2, bi=0, bj=0; // a igual parecido, gana lo más próximo al rumbo esperado
+    for(let j=-S1;j<=S1;j++)for(let i=-S1;i<=S1;i++){ if(i*i+j*j>S1*S1) continue; const s=at(i,j)-0.15*(i*i+j*j)/(S1*S1); if(s>best){ best=s; bi=i; bj=j; } }
+    const c0=at(bi,bj), sub=(m,p)=>{ const d=m-2*c0+p; return d<-1e-6?Math.max(-0.5,Math.min(0.5,0.5*(m-p)/d)):0; }; // afinado por debajo del píxel
+    let mx=0; const nx=cx+x0+bi, ny=cy+y0+bj, Q=Math.max(2,Math.round(P/2));
+    for(let j=-Q;j<=Q;j++)for(let i=-Q;i<=Q;i++) if(i*i+j*j<=Q*Q) mx=Math.max(mx,val(B,nx+i,ny+j)+10);
+    if(c0<0.4||mx<thr){ if(++miss>1) break; px-=ex; py-=ey; continue; }
+    miss=0; const mxs=x0+bi+sub(at(bi-1,bj),at(bi+1,bj)), mys=y0+bj+sub(at(bi,bj-1),at(bi,bj+1));
+    px+=mxs; py+=mys; ux=0.6*ux-0.4*mxs/dt; uy=0.6*uy-0.4*mys/dt; // el rumbo esperado se adapta poco a poco
+    out.unshift({x:px*2,y:py*2,time:frames[k].time,dbz:mx});
   }
   return out;
 }
@@ -722,7 +728,7 @@ function draw(r, dtMin){
       .bindTooltip(`${hhmm(t.time)} · ${Math.round(t.dbz)} dBZ`,{direction:'top',className:'tt'}).addTo(overlays));
     const o=trail[0];
     const om=L.circleMarker(P(o.x,o.y),{radius:6,color:PAST,fillColor:'#0b1220',fillOpacity:1,weight:2.5}); // el inicio siempre lleva etiqueta
-    placed.push(map.latLngToContainerPoint(om.getLatLng())); om.bindTooltip(`Inicio ${hhmm(o.time)}`,{permanent:true,direction:'left',className:'tt',offset:[-6,0]}).addTo(overlays);
+    placed.push(map.latLngToContainerPoint(om.getLatLng())); om.bindTooltip(`Desde ${hhmm(o.time)}`,{permanent:true,direction:'left',className:'tt',offset:[-6,0]}).addTo(overlays);
   }
   // 3) Último fotograma del radar
   tip(L.circleMarker(P(c.x,c.y),{radius:5,color:'#0b1220',fillColor:PAST,fillOpacity:1,weight:1.5}),`Radar ${hhmm(r.frameTime)}`,'left').addTo(overlays);
