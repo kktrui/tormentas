@@ -68,6 +68,7 @@ body.fc .seg::before{transform:translateX(100%)}
   display:flex;flex-direction:column;gap:14px;max-height:66vh;will-change:transform;animation:appear .5s var(--ease) backwards}
 @keyframes appear{from{opacity:0}}
 #sheet>*{flex-shrink:0}
+#sheet>.scroll{flex-shrink:1} /* si no, la regla de arriba le gana y el contenido queda cortado sin poder desplazarse */
 .grab{display:flex;justify-content:center;padding:2px 0 6px;margin-bottom:-12px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 .grab span{width:36px;height:5px;border-radius:3px;background:rgba(255,255,255,.25)}
 body.mesa .grab{display:none}
