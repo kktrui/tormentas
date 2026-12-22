@@ -22,6 +22,8 @@ a tu posición. Una sola página HTML, sin servidor ni claves.
 - Próximas 12 h: probabilidad de lluvia, CAPE y código de tiempo de Open-Meteo (gratis, sin clave).
 - Satélite: Meteosat vía EUMETSAT View (WMS gratuito): RGB de convección de día, infrarrojo MTG de noche, y contornos RDT (células en desarrollo).
 - Previsión: modo con la precipitación horaria de ICON-EU (valores numéricos del WCS del DWD en GeoTIFF, leídos con geotiff.js y pintados con una rampa continua propia; zona de ±8° × ±5° alrededor de la posición, 48 h) y tabla de cinco modelos para la posición (AROME HD, ICON-EU, ECMWF IFS, GFS, UKMO vía Open-Meteo) con fila de acuerdo.
+- Hora de llegada: en minutos solo si es próxima (≤ 45 min) y los rumbos posibles coinciden; si no, franja horaria con el 70 % central de las llegadas posibles, redondeada a 5 min.
+- Estaciones: lluvia de hoy de las cuatro en la portada. Sin lecturas de hoy no se da cifra.
 - Compartir: resumen en texto por la hoja de compartir del móvil.
 - Modo mesa (`#mesa`): letras grandes y pantalla encendida (Wake Lock).
 - La posición se guarda en el navegador (GPS o toque en el mapa).

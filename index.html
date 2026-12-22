@@ -168,14 +168,18 @@ body.fc #radrow,body.fc .hour,body.fc .charts,body.fc .pbox,body.fc #radlegend .
 .chart svg{display:block;width:100%;height:44px;margin-top:10px}
 
 /* Estación Mancor (STM10 RiscBal-UIB) en casi tiempo real; datos de la rama `datos`, que sube la Pi */
-.stn{display:flex;align-items:center;gap:14px;padding:12px 14px;border-radius:18px;background:var(--well);color:inherit;text-decoration:none;min-width:0;transition:transform .1s ease-out,background .1s}
-.stn:active{transform:scale(.98);background:rgba(255,255,255,.08)}
-.stn small{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.stn .lv{flex:none;width:6px;height:6px;border-radius:50%;background:var(--ok)}
-.stn.late .lv{background:var(--warn)}.stn.off .lv{background:var(--bad)}
-.stn b{display:block;font-size:34px;font-weight:300;letter-spacing:-.04em;font-variant-numeric:tabular-nums;white-space:nowrap}
-.stn .si{flex:1;min-width:0}.stn .sd{font-size:13px;color:var(--fg2);line-height:1.35;margin-top:3px;font-variant-numeric:tabular-nums}
-.stn .chev{flex:none;width:16px;height:16px;fill:none;stroke:var(--faint);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.slist{margin-top:8px;border-radius:18px;background:var(--well);overflow:hidden}
+.st{display:grid;grid-template-columns:6px minmax(0,1fr) auto 54px 12px;align-items:center;gap:8px;min-height:56px;padding:8px 12px;color:inherit;text-decoration:none}
+.st+.st{border-top:1px solid var(--line)}
+.st:active{background:rgba(255,255,255,.08)}
+.st .lv{width:6px;height:6px;border-radius:50%;background:var(--ok)}
+.st.late .lv{background:var(--warn)}.st.off .lv{background:var(--bad)}
+.st .n{display:block;font-size:15px;font-weight:500;letter-spacing:-.01em;white-space:nowrap}
+.st small{display:block;color:var(--muted);font-size:12px;margin-top:1px}
+.st b{font-size:19px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.st b.no{font-size:14px;font-weight:500;letter-spacing:0;color:var(--muted)}
+.st .tp{text-align:right;font-size:15px;color:var(--fg2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.st .chev{width:14px;height:14px;fill:none;stroke:var(--faint);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 
 .models{overflow-x:auto}
 .mtab{border-collapse:separate;border-spacing:2px;font-size:11px;font-variant-numeric:tabular-nums;width:100%;margin-top:8px}
@@ -207,7 +211,7 @@ body.mesa .verdict p{font-size:19px}
 body.mesa .plot{height:180px}
 body.mesa .ticks,body.mesa .facts{font-size:15px}
 body.mesa #boltline{font-size:18px}
-body.mesa .stn b{font-size:46px}body.mesa .stn .sd{font-size:16px}
+body.mesa .st{min-height:68px}body.mesa .st .n,body.mesa .st .tp{font-size:19px}body.mesa .st b{font-size:26px}
 @media (min-width:720px){body.mesa #sheet{width:640px}}
 
 #toast{position:fixed;left:50%;top:calc(62px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:1200;
@@ -290,7 +294,7 @@ body[data-state=bad] .home .ring{border-color:var(--bad);animation-duration:1.6s
       <div class="chart"><small>Próximas 12 h, según Open-Meteo</small><svg id="omsvg" viewBox="0 0 130 44" preserveAspectRatio="none" aria-hidden="true"></svg><div class="cap" id="omtext">—</div></div>
     </div>
     <div class="models sec" id="modelsBox"><small>Lluvia prevista por modelo, próximas 24 h</small><table class="mtab" id="mtab"></table><div class="mkey"><span><b style="background:rgb(90,160,240)"></b>≥ 0,5 mm/h, cuenta en Acuerdo</span><span><i class="drz" style="display:inline-block;width:4px;height:4px;border-radius:50%;background:#9fd3f5;margin-right:5px;vertical-align:middle"></i>llovizna, no cuenta</span></div><div class="mcap" id="mcap">Cargando modelos…</div></div>
-    <a class="stn" id="stn" href="estacion.html?e=mancor" hidden><div><b id="stnT">—</b></div><div class="si"><small><i class="lv"></i><span id="stnHead">Mancor · en directo</span></small><div class="sd" id="stnD">—</div></div><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></a>
+    <div class="sec" id="stnBox"><div class="shead"><span class="lbl">Lluvia de hoy en las estaciones</span></div><div class="slist" id="slist"></div></div>
     <div class="acts">
       <button id="share"><svg viewBox="0 0 24 24"><path d="M12 14V3.5"/><path d="M7.8 7.7 12 3.5l4.2 4.2"/><path d="M5.5 12.5v6a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-6"/></svg>Compartir</button>
       <button id="mesa"><svg viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="12" rx="2.2"/><path d="M8.5 20h7M12 16.5V20"/></svg>Mesa</button>
@@ -629,7 +633,8 @@ async function analyze(){
         const stat=thr=>{ const c=firstIn(series,thr), hits=members.map(m=>[firstIn(m.s,thr),m.w]).filter(h=>h[0]!=null).sort((a,b)=>a[0]-b[0]);
           const p=hits.reduce((a,h)=>a+h[1],0); if(!hits.length) return { p:0, t:null };
           let acc=0, med=hits[hits.length-1][0]; for(const [t,w] of hits){ acc+=w; if(acc>=p/2){ med=t; break; } }
-          return { p, t:c!=null?c:med, lo:hits[0][0], hi:hits[hits.length-1][0], central:c!=null }; };
+          const q=f=>{ let k=0; for(const [t,w] of hits){ k+=w; if(k>=p*f) return t; } return hits[hits.length-1][0]; }; // franja central (70 %) de las llegadas posibles
+          return { p, t:c!=null?c:med, q1:q(.15), q2:q(.85), lo:hits[0][0], hi:hits[hits.length-1][0], central:c!=null }; };
         const o={ series, lastValid, st:{ light:stat(CFG.thr.light), strong:stat(CFG.thr.strong), severe:stat(CFG.thr.severe) }, now:a0<lastValid?series[a0]:0 };
         const cL=firstIn(series,CFG.thr.light);
         if(cL!=null){ let e=cL+a0; while(e<lastValid && series[e]>=CFG.thr.light) e++; o.startLight=cL; o.endLight=e-a0; o.endOpen=(e>=lastValid); }
@@ -667,7 +672,7 @@ async function analyze(){
 }
 const DIRS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSO','SO','OSO','O','ONO','NO','NNO'];
 const dirName=b=>DIRS[Math.round(b/22.5)%16];
-const fmtMin=m=>{ if(m==null) return '—'; const r=Math.round(m); return r<1?'ahora':r<60?`${r} min`:`${Math.floor(r/60)} h ${String(r%60).padStart(2,'0')}`; };
+const fmtMin=m=>{ if(m==null) return '—'; const r=Math.round(m); return r<1?'ahora':r<60?`${r}\u00a0min`:`${Math.floor(r/60)}\u00a0h\u00a0${String(r%60).padStart(2,'0')}`; };
 function render(r){
   const elapsed=(Date.now()-r.computedAt)/60e3; // minutos desde el análisis: cuenta atrás entre fotogramas
   const age=Math.round(r.ageMin+elapsed);
@@ -688,15 +693,20 @@ function render(r){
     const mov = r.speedKmh<6 ? 'Casi estacionaria' : `Viene del ${from} hacia el ${to} a ${Math.round(r.speedKmh)} km/h`;
     sub = viento ? `El radar no da un rumbo claro: uso el viento a 3000 m de los modelos (hacia el ${to} a ${Math.round(r.speedKmh)} km/h) · fiabilidad baja.` : `${mov} · fiabilidad ${r.conf}.`;
     if(r.windDiff>=MIX.windDiffDeg) sub+=` El viento a 3000 m va hacia el ${dirName(r.wind.bearing)}, no coincide con ese rumbo.`;
-    const margen=st=>{ if(st.hi-st.lo>=10 && adj(st.hi)>0) sub+=` Según el rumbo exacto, entre ${fmtMin(adj(st.lo))} y ${fmtMin(adj(st.hi))}.`; if(adj(st.t)>60) sub+=' A más de una hora la hora es orientativa.'; };
+    // Cuándo: con llegada próxima y clara, minutos; si no, una franja horaria redondeada a 5 min.
+    const clk=(m,up)=>{ const ms=r.computedAt+m*60e3, k=300e3; return hhmm((up?Math.ceil(ms/k):Math.floor(ms/k))*300); };
+    const cuando=st=>{ const a=Math.min(st.q1,st.t), b=Math.max(st.q2,st.t);
+      if(b-a<15 && adj(st.t)<=45) return adj(st.t)<1?'inminente':`en ${fmtMin(adj(st.t))}`;
+      if(adj(a)<3) return `antes de las ${clk(b,true)}`;
+      const x=clk(a), y=clk(b,true); return x===y?`hacia las ${x}`:`entre las ${x} y las ${y}`; };
+    const fuerte=()=>{ if(St.p>=yes) return ` Fuerte ${cuando(St)}.`; return St.p>=may?' Puede ser fuerte.':' Sin ecos fuertes en tu ruta.'; };
     if(r.now>=CFG.thr.strong){ head='Lluvia fuerte sobre tu posición ahora'; cls='bad'; }
     else if(r.now>=CFG.thr.light){ head='Ya llueve sobre tu posición'; cls='warn'; if(St.p>=yes) head+=` · fuerte en ${fmtMin(adj(St.t))}`; else if(St.p>=may) head+=' · puede ser fuerte'; }
-    else if(Lt.p>=yes && St.p>=yes){ head=`Lluvia fuerte en ${fmtMin(adj(St.t))}`; cls=adj(St.t)<30?'bad':'warn'; margen(St); }
-    else if(Lt.p>=yes){ head=`Lluvia en ${fmtMin(adj(Lt.t))}`+(St.p>=may?', puede ser fuerte':', sin ecos fuertes en tu ruta'); cls='warn'; margen(Lt); }
-    else if(Lt.p>=may){ head=`Puede llover en unos ${fmtMin(adj(Lt.t))}`; cls='warn'; sub+=` Te pasa por encima en ${de10(Lt.p)} de cada 10 rumbos posibles.`; if(St.p>=may) sub+=' Lleva ecos fuertes.'; }
+    else if(Lt.p>=yes){ const F=St.p>=yes && St.t-Lt.t<10; head=`${F?'Lluvia fuerte':'Lluvia'} ${cuando(Lt)}`; cls=St.p>=yes&&adj(St.t)<30?'bad':'warn'; if(!F) sub+=fuerte(); }
+    else if(Lt.p>=may){ head=`Puede llover ${cuando(Lt)}`; cls='warn'; sub+=` Te pasa por encima en ${de10(Lt.p)} de cada 10 rumbos posibles.`; if(St.p>=may) sub+=' Lleva ecos fuertes.'; }
     else if(N.now>=CFG.thr.light){ head=N.now>=CFG.thr.strong?'Lluvia fuerte cerca, pero no encima':'Llueve cerca, pero no encima'; cls='warn'; sub+=` Está a menos de ${CFG.radiusKm} km y, con ${viento?'ese viento':'ese rumbo'}, no te llega en ${fmtMin(adj(r.horizon))}.`; }
-    else if(Nl.p>=yes){ head=`Lluvia cerca en ${fmtMin(adj(Nl.t))}, no encima`; cls='warn'; sub+=` Pasará a menos de ${CFG.radiusKm} km de ti.`; }
-    else if(Nl.p>=may){ head=`Puede pasar lluvia cerca en unos ${fmtMin(adj(Nl.t))}`; cls='ok'; sub+=` A menos de ${CFG.radiusKm} km, en ${de10(Nl.p)} de cada 10 rumbos posibles.`; }
+    else if(Nl.p>=yes){ head=`Lluvia cerca ${cuando(Nl)}, no encima`; cls='warn'; sub+=` Pasará a menos de ${CFG.radiusKm} km de ti.`; }
+    else if(Nl.p>=may){ head=`Puede pasar lluvia cerca ${cuando(Nl)}`; cls='ok'; sub+=` A menos de ${CFG.radiusKm} km, en ${de10(Nl.p)} de cada 10 rumbos posibles.`; }
     else{ head=`Con ${viento?'ese viento':'el rumbo actual'} no te afecta en ${fmtMin(adj(r.horizon))}`; cls='ok'; if(r.horizon<CFG.horizonMin-20) sub+=' (límite de la cobertura del radar).'; if(r.cell){ const cv=r.cell.vel; sub+=` Célula principal a ${Math.round(r.cell.distKm)} km`+(viento&&cv.src!=='célula'?'.':`, ${cv.kmh<3?'casi parada':`va hacia el ${dirName(cv.bearing)} a ${Math.round(cv.kmh)} km/h`}.`); } }
     if(r.now<CFG.thr.light && Lt.p>=may && N.now>=CFG.thr.light) sub+=` Ya llueve a menos de ${CFG.radiusKm} km.`;
     if(r.cell && r.cell.maxDbz>=CFG.hailDbz) sub+=` Ecos de ${Math.round(r.cell.maxDbz)} dBZ en la célula: posible granizo.`;
@@ -1256,23 +1266,29 @@ setInterval(()=>$('clock').textContent=new Date().toLocaleTimeString('es-ES',{ho
 setInterval(()=>{ if(S.analysis && !S.busy) render(S.analysis); }, 60e3); // cuenta atrás
 refresh(true);
 setInterval(()=>refresh(false), CFG.refreshMs);
-// ---------- Estación Mancor (casi tiempo real) ----------
-async function stnLoad(){
-  try{
-    let txt; try{ const r=await fetch('https://raw.githubusercontent.com/kktrui/tormentas/datos/mancor/STM10.csv?t='+Math.floor(Date.now()/60e3)); if(!r.ok) throw 0; txt=await r.text(); }
-    catch(e){ const r=await fetch('mancor/STM10.csv?'+Date.now()); if(!r.ok) return; txt=await r.text(); }
-    const L=txt.trim().split('\n'); const H=L[0].split(','); const rows=L.slice(1).map(l=>{const c=l.split(','),o={}; H.forEach((h,i)=>o[h]=c[i]); o.t=new Date(o.fecha_dato.replace(' ','T')); return o;});
-    const last=rows[rows.length-1]; if(!last) return;
-    const day=last.t.toDateString(), today=rows.filter(o=>o.t.toDateString()===day);
-    const rain=today.reduce((a,o)=>a+(+o.lluvia_10min_mm||0),0), tv=today.map(o=>+o.temp_aire_c);
-    const f=(v,d=1)=>(+v).toFixed(d).replace('.',','), ago=Math.round((Date.now()-madridMs(last.fecha_dato))/60e3);
-    const el=$('stn'); el.hidden=false; el.classList.toggle('late',ago>20&&ago<=60); el.classList.toggle('off',ago>60);
-    $('stnT').textContent=f(last.temp_aire_c)+' °C';
-    $('stnHead').textContent=`Mancor · ${ago<=20?'en directo':ago<=60?'con retraso':'sin datos'} · hace ${ago<120?ago+' min':Math.round(ago/60)+' h'}`; el.title=`Dato de las ${last.fecha_dato.slice(11)} · estación STM10 RiscBal-UIB`;
-    $('stnD').textContent=`${Math.round(last.humedad_aire_pct)} % · ${last.viento_dir} ${Math.round(last.viento_kmh)} km/h, racha ${Math.round(last.racha_kmh)} · lluvia hoy ${f(rain)} mm · hoy ${f(Math.min(...tv))}–${f(Math.max(...tv))} °C`;
-  }catch(e){}
+// ---------- Estaciones: lluvia de hoy (casi tiempo real) ----------
+// Mancor da la lluvia de cada 10 min y se suma; las demás dan el acumulado del día. Si no hay lecturas de hoy no se
+// enseña ninguna cifra: la última sería de otro día.
+const STN=[['mancor','Mancor','mancor/STM10.csv'],['deia','Deià','estaciones/deia.csv'],['valldemossa','Valldemossa','estaciones/valldemossa.csv'],['port','Port de Valldemossa','estaciones/port_valldemossa.csv']];
+const stnData={};
+async function stnOne([id,,csv]){
+  const r=await fetch('https://raw.githubusercontent.com/kktrui/tormentas/datos/'+csv+'?t='+Math.floor(Date.now()/60e3)); if(!r.ok) throw new Error(csv+' '+r.status);
+  const L=(await r.text()).trim().split('\n'), H=L[0].split(','), row=l=>{ const c=l.split(','), o={}; H.forEach((h,i)=>o[h]=c[i]); return o; };
+  if(L.length<2) return; const last=row(L[L.length-1]), hoy=madridHoy(); let mm=null;
+  if(last.fecha_dato.slice(0,10)===hoy){
+    if('lluvia_hoy_mm' in last){ if(last.lluvia_hoy_mm!=='') mm=+last.lluvia_hoy_mm; }
+    else{ mm=0; for(let k=L.length-1;k>0&&L[k].slice(0,10)===hoy;k--) mm+=+row(L[k]).lluvia_10min_mm||0; } }
+  stnData[id]={ f:last.fecha_dato, ms:madridMs(last.fecha_dato), t:last.temp_aire_c===''?null:+last.temp_aire_c, mm };
 }
-stnLoad(); setInterval(stnLoad,2*60e3);
+function stnRender(){
+  const f=v=>v.toFixed(1).replace('.',','), hoy=madridHoy();
+  $('slist').innerHTML=STN.map(([id,n])=>{ const d=stnData[id], ago=d?Math.max(0,Math.round((Date.now()-d.ms)/60e3)):null, esHoy=d&&d.f.slice(0,10)===hoy, hora=d&&d.f.slice(11,16), viejo=d&&ago>60;
+    const nota=!d?'cargando…':ago<=20?`hace ${ago} min`:esHoy?`último dato a las ${hora}`:`sin datos desde el ${+d.f.slice(8,10)}/${+d.f.slice(5,7)}, ${hora}`;
+    const mm=d&&esHoy&&d.mm!=null?`<b>${f(d.mm)} mm</b>`:`<b class="no">${d?'sin datos hoy':'—'}</b>`;
+    return `<a class="st${!d||viejo?' off':ago>20?' late':''}" href="estacion.html?e=${id}"><i class="lv"></i><span><span class="n">${n}</span><small>${nota}</small></span>${mm}<span class="tp">${d&&!viejo&&d.t!=null?f(d.t)+' °C':'—'}</span><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></a>`; }).join('');
+}
+async function stnLoad(){ await Promise.all(STN.map(x=>stnOne(x).catch(e=>console.warn(e.message)))); stnRender(); }
+stnRender(); stnLoad(); setInterval(stnLoad,5*60e3);
 document.addEventListener('visibilitychange',()=>{ if(!document.hidden) stnLoad(); });
 
 // Autoactualización: si GitHub Pages sirve una versión nueva de esta página, recargar (evita copias en caché en el móvil).
@@ -1287,7 +1303,7 @@ document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ checkVe
 function esc(t){ return String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 function heroSet(head,sub,cls){
   const h=$('headline'), changed=h.dataset.t!==head; h.dataset.t=head;
-  h.innerHTML=esc(head).replace(/(\d+ h \d+|\d+ min|ahora)/,'<span class="num">$1</span>');
+  h.innerHTML=esc(head).replace(/(\d\d:\d\d y las \d\d:\d\d|\d\d:\d\d|\d+\sh\s\d+|\d+\smin|ahora|inminente)/,'<span class="num">$1</span>');
   $('sub').textContent=sub; $('dot').className='dot '+cls;
   if(changed){ h.classList.remove('swap'); void h.offsetWidth; h.classList.add('swap'); }
 }

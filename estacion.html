@@ -166,7 +166,8 @@ function render(){
   $('sub').innerHTML=`<span class="live${cls}"><i></i>${lbl}</span> · dato de las ${hhmm(last.t)}${last.f.slice(0,10)!==madridHoy()?' del '+dmy(last.t):''} · hace ${ago<120?ago+' min':Math.round(ago/60)+' h'}`;
   const today=ROWS.filter(r=>r.t.toDateString()===last.t.toDateString());
   const bm=S.kind==='bm';
-  const rainToday=bm&&!isNaN(last.hoy)?last.hoy:today.reduce((s,r)=>s+(r.r10||0),0);
+  const hayHoy=last.f.slice(0,10)===madridHoy(); // con datos de otro día no se da «lluvia hoy»
+  const rainToday=!hayHoy?NaN:bm&&!isNaN(last.hoy)?last.hoy:today.reduce((s,r)=>s+(r.r10||0),0);
   $('temp').textContent=fmt(last.temp)+'°';
   const from=RANGE?last.t-RANGE*3600e3:-Infinity;
   const rows=ROWS.filter(r=>r.t>=from);
@@ -181,12 +182,12 @@ function render(){
     $('now').innerHTML=
       tile('Humedad',rd(last.hr)+' %',`rocío ${fmt(last.rocio)}°`,`máx ${rd(hx)} · mín ${rd(hn)}`)+
       tile('Viento',rd(last.viento)+' km/h',`${last.vdir||'—'} · racha máx hoy ${rd(last.rmax)}`,`racha máx ${rd(gx)}`)+
-      tile('Lluvia hoy',fmt(rainToday)+' mm',`ahora ${fmt(last.rate)} mm/h`,`${perS}: ${fmt(rainPer)} mm`)+
+      tile('Lluvia hoy',hayHoy?fmt(rainToday)+' mm':'—',hayHoy?`ahora ${fmt(last.rate)} mm/h`:'sin datos de hoy',`${perS}: ${fmt(rainPer)} mm`)+
       tile('Presión',rd(last.pres)+' hPa',isNaN(dp)?'tendencia: aún sin datos':`${tend} · ${dp>=0?'+':''}${fmt(dp)} en 3 h`,`máx ${rd(px)} · mín ${rd(pn)}`);
   } else $('now').innerHTML=
       tile('Humedad',rd(last.hr)+' %',`suelo ${rd(last.suelo)} %`,`máx ${rd(hx)} · mín ${rd(hn)}`)+
       tile('Viento',rd(last.viento)+' km/h',`${last.vdir} · racha ${rd(last.racha)}`,`racha máx ${rd(gx)}`)+
-      tile('Lluvia hoy',fmt(rainToday)+' mm',`10 min: ${fmt(last.r10)} mm`,`${perS}: ${fmt(rainPer)} mm`);
+      tile('Lluvia hoy',hayHoy?fmt(rainToday)+' mm':'—',hayHoy?`10 min: ${fmt(last.r10)} mm`:'sin datos de hoy',`${perS}: ${fmt(rainPer)} mm`);
   // Máxima y mínima de temperatura del periodo elegido, con cuándo se dio cada una
   { const ok=rows.filter(r=>!isNaN(r.temp));
     if(ok.length){ const mx=ok.reduce((a,b)=>b.temp>a.temp?b:a), mn=ok.reduce((a,b)=>b.temp<a.temp?b:a);
