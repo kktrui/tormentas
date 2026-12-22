@@ -7,6 +7,7 @@ a tu posición. Una sola página HTML, sin servidor ni claves.
 - Mapa base: Esri World Dark Gray.
 - Intensidad: dBZ exactos (formato en bruto de RainViewer, que además da la cobertura real del radar; si falla, paleta 2 descodificada). Umbrales 20/40/50 dBZ.
 - Rumbo: correlación entre fotogramas separados 20 y 30 min (últimos 7), afinada a décimas de píxel, en una ventana de ~950 km alrededor de la posición. El desacuerdo entre parejas da la incertidumbre; con menos de 3 parejas coherentes no se da rumbo.
+- Encima y cerca: todo se calcula para dos radios, 2 km (titular, gráfico y horas) y 10 km (el círculo del mapa). Comprobado con radar real el 22-dic-2026 (10 zonas): un «lluvia encima» con ≥60 % se cumplió el 74 % de las veces a 0-30 min y el 70 % a 30-60 min.
 - ETA: extrapolación del último fotograma con 17 rumbos posibles alrededor del medido. Te alcanza en ≥60 % → aviso firme; 20-60 % → «puede llover» (y «?» en las casillas); el margen de hora sale de esos mismos rumbos. No se extrapola más allá de la cobertura del radar.
 - Célula principal: rumbo propio por correlación centrada en ella (σ 90 km) y cono de incertidumbre (≈ la mitad de los casos medidos a 20-30 min).
 - Recorrido pasado de la célula: se busca hacia atrás dónde encaja mejor el recuadro de lluvia que la rodea (correlación entre fotogramas consecutivos), no el centro de la mancha. La línea se corta donde deja de haber parecido; no es necesariamente donde nació la célula.
